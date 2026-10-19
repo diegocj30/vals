@@ -183,6 +183,7 @@ fn en_espanol(clave: &str) -> Option<&'static str> {
         "BUENOS AIRES" => "BUENOS AIRES",
         "CHICAGO" => "CHICAGO",
         "PARIS" => "PARÍS",
+        "SEVILLA" => "SEVILLA",
         _ => return None,
     })
 }
@@ -250,6 +251,7 @@ fn en_ingles(es: &str) -> Option<&'static str> {
         "BUENOS AIRES" => "BUENOS AIRES",
         "CHICAGO" => "CHICAGO",
         "PARIS" => "PARIS",
+        "SEVILLA" => "SEVILLE",
         _ => return None,
     })
 }
@@ -667,7 +669,7 @@ mod tests {
             nombres.extend([p.nombre, p.subtitulo]);
         }
         nombres.extend(crate::music::TEMAS.iter().map(|t| t.titulo().to_owned()));
-        nombres.extend(["VIENA", "BUENOS AIRES", "CHICAGO", "PARIS"].map(String::from));
+        nombres.extend(["VIENA", "BUENOS AIRES", "CHICAGO", "PARIS", "SEVILLA"].map(String::from));
         nombres
     }
 
