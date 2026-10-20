@@ -106,7 +106,7 @@ fn dibujar_tarima(l: &Layout) {
 /// Saltarse los niveles vacios es la misma regla que `nivel_abierto`: un nivel
 /// sin bailes no bloquea, asi que tampoco corta el camino.
 ///
-/// ponytail: todos con todos. Con dos por nivel son cuatro tramos; con cuatro
+/// Todos con todos, a proposito: con dos por nivel son cuatro tramos; con cuatro
 /// por nivel serian dieciseis y habria que unir cada uno con el mas cercano.
 pub fn tramos(nodos: &[Nodo]) -> Vec<(usize, usize)> {
     let mut v = Vec::new();

@@ -270,7 +270,7 @@ impl World {
     /// rellena nada: lo que se pierde en el vals falta en el flamenco.
     ///
     /// Va en el aire de punta a punta.
-    // ponytail: ningun baile de serie declara `suelo`; si alguno lo hace, el
+    // Ojo: ningun baile de serie declara `suelo`; si alguno lo hace, el
     // modo tendra que cambiar en `advance_boss` como lo cambia `empezar_en`.
     pub fn toda_la_noche(seed: u64, equipo: Equipo) -> Self {
         let mut w = Self::with_mode(seed, Mode::Flight);
