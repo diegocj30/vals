@@ -12,7 +12,7 @@ Five bosses that are five dances, and their bullets are the choreography.
 [![CI](https://github.com/diegocj30/vals/actions/workflows/ci.yml/badge.svg)](https://github.com/diegocj30/vals/actions/workflows/ci.yml)
 ![Rust](https://img.shields.io/badge/Rust-stable-1a1418?logo=rust)
 ![WebAssembly](https://img.shields.io/badge/WebAssembly-no_wasm--bindgen-654ff0?logo=webassembly&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-523-2f7d5b)
+![Tests](https://img.shields.io/badge/tests-527-2f7d5b)
 ![Art](https://img.shields.io/badge/art-all_code-c9a227)
 
 [Español](README.md) · **English**

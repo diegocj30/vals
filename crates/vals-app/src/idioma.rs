@@ -508,6 +508,12 @@ textos! {
     Opciones: "OPCIONES", "OPTIONS";
     ElTeclado: "EL TECLADO", "THE KEYBOARD";
     ElMando: "EL MANDO", "THE GAMEPAD";
+    OfertaTitulo: "UN RESPIRO", "A BREATHER";
+    Oferta1: "La calle aprieta. En el modo sencillo hay la", "Rough street. Simple mode has half the";
+    Oferta2: "mitad de enemigos, dos corazones más y sin", "enemies, two extra hearts and no doorkeeper.";
+    Oferta3: "portero. Se cambia cuando quieras en Opciones.", "Change it any time in Options.";
+    OfertaSi: "Probar el modo sencillo", "Try simple mode";
+    OfertaNo: "Seguir como hasta ahora", "Keep going as is";
     FilaSeguir: "Seguir", "Continue";
     FilaReintentar: "Reintentar", "Retry";
     FilaMapa: "Volver a la pista", "Back to the dance floor";

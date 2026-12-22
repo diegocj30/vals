@@ -74,6 +74,58 @@ pub struct Guardado {
     pub marcas: Marcas,
     /// El volumen, el trazo, los controles... Ver `opciones.rs`.
     pub opciones: Opciones,
+    /// Lo que falta para ofrecer el modo sencillo en un paseo.
+    pub oferta: Oferta,
+}
+
+/// Cuando ofrecer el modo sencillo a quien se atasca en un paseo.
+///
+/// A las tres caidas, y si dice que no, a las diez siguientes. Al segundo no,
+/// nunca mas: ya sabe que existe, y un juego que insiste en que lo haces mal
+/// se odia. Se guarda, que cerrar el juego no es volver a preguntar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Oferta {
+    /// Caidas en los paseos desde la ultima oferta, o desde que se llego a una
+    /// puerta: llegar es no estar atascado.
+    caidas: u32,
+    /// Las veces que ha dicho que no.
+    noes: u8,
+}
+
+impl Oferta {
+    /// Las caidas que hacen falta para ofrecerlo segun las veces que se ha
+    /// dicho que no.
+    const CAIDAS: [u32; 2] = [3, 10];
+
+    /// Una caida mas en la calle. Dice si toca ofrecerlo.
+    pub fn caer(&mut self) -> bool {
+        self.caidas = self.caidas.saturating_add(1);
+        Self::CAIDAS
+            .get(usize::from(self.noes))
+            .is_some_and(|n| self.caidas >= *n)
+    }
+
+    /// Ha dicho que no.
+    pub fn no(&mut self) {
+        *self = Self {
+            caidas: 0,
+            noes: self.noes.saturating_add(1),
+        };
+    }
+
+    /// Ha llegado a la puerta, o ha dicho que si: se vuelve a contar.
+    pub fn llegar(&mut self) {
+        self.caidas = 0;
+    }
+
+    fn leer(texto: &str) -> Self {
+        let mut n = texto.split(',').map(|v| v.parse::<u32>().unwrap_or(0));
+        let mut otro = || n.next().unwrap_or(0);
+        Self {
+            caidas: otro(),
+            noes: otro().min(u32::from(u8::MAX)) as u8,
+        }
+    }
 }
 
 impl Guardado {
@@ -164,6 +216,10 @@ impl Guardado {
         if self.final_visto {
             poner("", FINAL);
         }
+        if self.oferta != Oferta::default() {
+            let Oferta { caidas, noes } = self.oferta;
+            poner(OFERTA, &format!("{caidas},{noes}"));
+        }
         // Sin fichas no hay nada que renumerar, y no hace falta decirlo.
         if !self.fichas.is_empty() {
             poner("", FICHAS_DE_TRES);
@@ -205,6 +261,8 @@ impl Guardado {
                 g.marcas.leer(m);
             } else if let Some(j) = n.strip_prefix(JUGADO) {
                 g.marcas.jugado = j.parse().unwrap_or(0);
+            } else if let Some(o) = n.strip_prefix(OFERTA) {
+                g.oferta = Oferta::leer(o);
             } else if let Some(o) = n.strip_prefix(OPCION) {
                 g.opciones.leer(o);
             } else {
@@ -227,6 +285,7 @@ const FINAL: &str = "visto:final";
 const MARCA: &str = "marca:";
 const JUGADO: &str = "jugado:";
 const OPCION: &str = "opcion:";
+const OFERTA: &str = "oferta:";
 
 fn clave_ficha(paseo: &str, i: usize) -> String {
     format!("{paseo}:{i}")
@@ -462,9 +521,11 @@ mod tests {
             1,
         );
         i.cerrar_baile(&mut g.marcas, vals_core::Dificultad::Normal);
-        g.marcas
-            .empezar("El paseo de Viena")
-            .cerrar_paseo(&mut g.marcas, (1, 4));
+        g.marcas.empezar("El paseo de Viena").cerrar_paseo(
+            &mut g.marcas,
+            (1, 4),
+            vals_core::Dificultad::Normal,
+        );
         let leido = Guardado::desde_texto(&g.a_texto());
         assert_eq!(leido, g);
         assert!(leido.marcas.nota("El Vals").is_some());
@@ -560,6 +621,39 @@ mod tests {
         let texto = g.a_texto();
         assert_eq!(texto, "VALS1;El Vals;opcion:dificultad=sencillo");
         assert_eq!(Guardado::desde_texto(&texto), g);
+    }
+
+    #[test]
+    fn el_sencillo_se_ofrece_a_las_tres_a_las_diez_y_nunca_mas() {
+        let mut o = Oferta::default();
+        let caidas = |o: &mut Oferta| (1..=50).find(|_| o.caer());
+        assert_eq!(caidas(&mut o), Some(3));
+        o.no();
+        assert_eq!(caidas(&mut o), Some(10));
+        o.no();
+        assert_eq!(caidas(&mut o), None, "al segundo no, se acabo");
+
+        // Llegar a la puerta vuelve a contar desde cero, sin olvidar los noes.
+        let mut o = Oferta::default();
+        assert!(!o.caer() && !o.caer());
+        o.llegar();
+        assert!(!o.caer() && !o.caer() && o.caer());
+    }
+
+    #[test]
+    fn la_oferta_se_guarda_y_lo_de_antes_empieza_de_cero() {
+        let viejo = Guardado::desde_texto("VALS1;El Vals");
+        assert_eq!(viejo.oferta, Oferta::default());
+        assert_eq!(viejo.a_texto(), "VALS1;El Vals", "sin caidas no se escribe");
+        let mut g = viejo;
+        g.oferta.no();
+        g.oferta.caer();
+        assert_eq!(g.a_texto(), "VALS1;El Vals;oferta:1,1");
+        assert_eq!(Guardado::desde_texto(&g.a_texto()), g);
+        // Tocada a mano no revienta.
+        for t in ["oferta:", "oferta:x,y", "oferta:9,999999"] {
+            let _ = Guardado::desde_texto(&format!("VALS1;{t}")).oferta.caer();
+        }
     }
 
     #[test]

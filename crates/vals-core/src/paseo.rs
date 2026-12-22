@@ -32,7 +32,7 @@ use crate::player::{
     PARRY_COOLDOWN_TICKS, PARRY_RADIUS, PLAYER_ACCEL_TICKS, PLAYER_DECEL_TICKS, PLAYER_SPEED,
     SHOT_SPEED, mover_hacia,
 };
-use crate::{DT, Equipo, InputFrame, Pcg32, Player};
+use crate::{DT, Dificultad, Equipo, InputFrame, Pcg32, Player};
 
 /// Los paseos que trae el juego, embebidos como los jefes.
 ///
@@ -67,6 +67,9 @@ pub const PIES: f32 = 30.0;
 
 /// Golpes que aguanta la jugadora: tres, como las vidas de un combate.
 pub const VIDAS: u32 = 3;
+/// Los que se suman en sencillo. Caer a un foso cuesta uno, y quien empieza se
+/// cae: con tres, media calle se iba en aprender a saltar.
+pub const VIDAS_SENCILLO: u32 = 2;
 
 /// Invulnerabilidad tras un golpe. Menos que los 120 del respawn del jefe: aqui
 /// no se limpia la pantalla, pero tampoco hay una pared de balas encima, y un
@@ -1171,6 +1174,35 @@ impl PaseoDef {
             .collect()
     }
 
+    /// La misma calle en la dificultad sencilla: la mitad de enemigos y sin
+    /// portero. Los fosos y las plataformas no se tocan, que son la calle.
+    ///
+    /// La mitad se quita **por clases y a saltos**, una aparicion si y otra no
+    /// de cada: asi sigue saliendo de todo y en todas partes, y no media calle
+    /// llena y media vacia. Las rosas van en su propia cuenta, que son las que
+    /// llenan el super. Sin portero no hay arena, y su ficha se queda en el
+    /// sitio, a la vista desde el principio.
+    pub fn sencillo(&self) -> Self {
+        let mut def = self.clone();
+        let mut vistos: Vec<(Tipo, bool, u32)> = Vec::new();
+        def.enemigos.retain(|a| {
+            if a.portero {
+                return false;
+            }
+            let i = vistos
+                .iter()
+                .position(|v| (v.0, v.1) == (a.tipo, a.rosa))
+                .unwrap_or_else(|| {
+                    vistos.push((a.tipo, a.rosa, 0));
+                    vistos.len() - 1
+                });
+            vistos[i].2 += 1;
+            vistos[i].2 % 2 == 1
+        });
+        def.porteria = None;
+        def
+    }
+
     /// Si hay acera debajo de `x`.
     pub fn hay_suelo(&self, x: f32) -> bool {
         self.suelo.iter().any(|&(a, b)| x >= a && x <= b)
@@ -1370,6 +1402,8 @@ pub struct Paseo {
     /// El tiro y el amuleto que se llevan, igual que en el
     /// combate.
     pub equipo: Equipo,
+    /// Normal o sencillo. Otra entrada: ver [`Paseo::con_dificultad`].
+    pub dificultad: Dificultad,
     /// Las fichas de `def.fichas` que ya no estan en la calle: cogidas en este
     /// paseo, o en uno anterior (eso lo pone la app antes de empezar).
     pub fichas: Vec<bool>,
@@ -1448,6 +1482,7 @@ impl Paseo {
             jugadora,
             vidas: VIDAS + equipo.amuleto.vidas_extra(),
             equipo,
+            dificultad: Dificultad::Normal,
             fichas,
             apunta: Vec2::new(1.0, 0.0),
             enemigos: Vec::with_capacity(32),
@@ -1472,6 +1507,27 @@ impl Paseo {
         p
     }
 
+    /// El mismo paseo en otra dificultad, sin empezar a andar: en sencillo, la
+    /// calle aligerada (`PaseoDef::sencillo`) y dos corazones mas.
+    pub fn con_dificultad(mut self, d: Dificultad) -> Self {
+        if d == Dificultad::Sencillo && self.dificultad != d {
+            self.def = self.def.sencillo();
+            self.dificultad = d;
+            self.vidas = self.vidas_de_salida();
+        }
+        self
+    }
+
+    /// Los corazones con los que se empieza: los de siempre, el del amuleto y
+    /// los del modo sencillo.
+    pub fn vidas_de_salida(&self) -> u32 {
+        let sencillo = match self.dificultad {
+            Dificultad::Normal => 0,
+            Dificultad::Sencillo => VIDAS_SENCILLO,
+        };
+        VIDAS + self.equipo.amuleto.vidas_extra() + sencillo
+    }
+
     /// Rehace el nivel con otra definicion, con la jugadora donde estaba.
     ///
     /// Es el hot-reload: al afinar el tercer tramo no se quiere volver a
@@ -1480,7 +1536,8 @@ impl Paseo {
     pub fn recargar(&mut self, def: PaseoDef) {
         let (pos, vidas) = (self.jugadora.pos, self.vidas);
         let (seguro, mut fichas) = (self.seguro, std::mem::take(&mut self.fichas));
-        *self = Self::con_equipo(def, self.rng.next_u32().into(), self.equipo);
+        *self = Self::con_equipo(def, self.rng.next_u32().into(), self.equipo)
+            .con_dificultad(self.dificultad);
         fichas.resize(self.def.fichas.len(), false);
         self.fichas = fichas;
         self.jugadora.pos = pos;
@@ -4323,10 +4380,16 @@ mod tests {
     /// delante o algo que subir. Como en Viena, no prueba que sea facil: prueba
     /// que se puede. En Chicago eso incluye subir la escalera de incendios.
     fn bot_anda(def: PaseoDef) -> Paseo {
-        let mut p = Paseo::new(def, 3);
+        bot_anda_con(Paseo::new(def, 3), |p, _| p.jugadora.iframes = 5)
+    }
+
+    /// El mismo bot, con `cada` antes de cada tick: se le dice si en el de
+    /// antes le han dado.
+    fn bot_anda_con(mut p: Paseo, mut cada: impl FnMut(&mut Paseo, bool)) -> Paseo {
         let mut salto = 0;
         for _ in 0..(60 * 90) {
-            p.jugadora.iframes = 5;
+            let golpe = p.events.player_died;
+            cada(&mut p, golpe);
             let j = &p.jugadora;
             let (x, pies) = (j.pos.x, j.pos.y + PIES);
             // Hueco: nada que pisar un poco por delante, ni a la altura de los
@@ -4381,6 +4444,59 @@ mod tests {
             }
         }
         p
+    }
+
+    #[test]
+    fn en_sencillo_sale_la_mitad_sin_portero_y_de_todas_las_clases() {
+        for def in PaseoDef::de_serie() {
+            let facil = def.sencillo();
+            let calle: Vec<_> = def.enemigos.iter().filter(|a| !a.portero).collect();
+            let r = facil.enemigos.len() as f32 / calle.len() as f32;
+            assert!((0.45..=0.65).contains(&r), "{}: queda {r:.2}", def.nombre);
+            for a in &calle {
+                assert!(
+                    facil.enemigos.iter().any(|b| b.tipo == a.tipo),
+                    "{}: no queda ningun {:?}",
+                    def.nombre,
+                    a.tipo
+                );
+            }
+            let p = Paseo::new(def.clone(), 1).con_dificultad(Dificultad::Sencillo);
+            assert_eq!(p.vidas, VIDAS + VIDAS_SENCILLO);
+            assert!(!p.portero_vivo(), "{}: queda portero", def.nombre);
+            assert!(
+                (0..p.fichas.len()).all(|i| p.ficha_visible(i)),
+                "{}: una ficha escondida que ya nadie suelta",
+                def.nombre
+            );
+            // La calle es la misma, y dos veces sencillo es una.
+            assert_eq!(p.def.suelo, def.suelo);
+            let n = p.def.enemigos.len();
+            let otra = p.con_dificultad(Dificultad::Sencillo);
+            assert_eq!(otra.def.enemigos.len(), n);
+        }
+    }
+
+    #[test]
+    fn en_sencillo_se_llevan_muchos_menos_golpes() {
+        // El bot que corre y dispara sin esquivar nada, que es como anda quien
+        // empieza: sin i-frames regalados y contando lo que le dan. En Chicago,
+        // que es donde sabe llegar a la puerta aunque le den.
+        let golpes = |d: Dificultad| -> u32 {
+            let mut dados = 0;
+            let calle = Paseo::new(de_serie("El Charleston"), 3).con_dificultad(d);
+            let p = bot_anda_con(calle, |p, golpe| {
+                dados += u32::from(golpe);
+                p.vidas = VIDAS;
+            });
+            assert!(p.completado.is_some(), "no llega en {d:?}");
+            dados
+        };
+        let (normal, facil) = (golpes(Dificultad::Normal), golpes(Dificultad::Sencillo));
+        assert!(
+            facil * 2 <= normal,
+            "{facil} golpes en sencillo y {normal} en normal"
+        );
     }
 
     #[test]

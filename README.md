@@ -12,7 +12,7 @@ Cinco jefes que son cinco bailes, y sus balas son la coreografía.
 [![CI](https://github.com/diegocj30/vals/actions/workflows/ci.yml/badge.svg)](https://github.com/diegocj30/vals/actions/workflows/ci.yml)
 ![Rust](https://img.shields.io/badge/Rust-stable-1a1418?logo=rust)
 ![WebAssembly](https://img.shields.io/badge/WebAssembly-sin_wasm--bindgen-654ff0?logo=webassembly&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-523-2f7d5b)
+![Tests](https://img.shields.io/badge/tests-527-2f7d5b)
 ![Arte](https://img.shields.io/badge/arte-todo_código-c9a227)
 
 **Español** · [English](README.en.md)

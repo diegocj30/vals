@@ -153,6 +153,9 @@ pub fn pasos(acumulador: &mut f32, frame_dt: f32, parado: bool, tope: u32) -> u3
     n
 }
 
+/// Lo que ocupa cada linea del parrafo de una tarjeta.
+const ALTO_LINEA: f32 = 25.0;
+
 /// Lo que la tarjeta le pide a la partida.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Orden {
@@ -161,6 +164,9 @@ pub enum Orden {
     Reintentar,
     /// Volver a la pista.
     Mapa,
+    /// A la oferta del modo sencillo: que si, y que no.
+    Aceptar,
+    Rechazar,
     /// Se ha movido algo: suena el tic.
     Tic,
 }
@@ -168,6 +174,8 @@ pub enum Orden {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Pantalla {
     Entreacto,
+    /// La oferta del modo sencillo tras caer unas cuantas veces en la calle.
+    Oferta,
     Opciones,
     Controles(Dispositivo),
 }
@@ -175,6 +183,9 @@ enum Pantalla {
 /// Una fila de la tarjeta.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Fila {
+    /// Las dos de la oferta.
+    ProbarSencillo,
+    SeguirIgual,
     Seguir,
     Reintentar,
     Mapa,
@@ -201,15 +212,18 @@ struct Marco {
     w: f32,
     h: f32,
     alto_fila: f32,
+    /// Lo que ocupa lo que se lee antes de las filas.
+    parrafo: f32,
 }
 
 impl Marco {
-    fn de(filas: usize, sw: f32, sh: f32) -> Self {
+    fn de(filas: usize, lineas: usize, sw: f32, sh: f32) -> Self {
         let u = (sh / 860.0).clamp(0.6, 1.4);
         let alto_fila = 34.0 * u;
         // Arriba el titulo, en medio las filas y abajo el pie: la ayuda va
         // dentro del papel, que sobre la sala oscura competia con lo de detras.
-        let (w, h) = (470.0 * u, 184.0 * u + alto_fila * filas as f32);
+        let parrafo = ALTO_LINEA * u * lineas as f32;
+        let (w, h) = (470.0 * u, 184.0 * u + alto_fila * filas as f32 + parrafo);
         let (x0, y0) = ((sw - w) * 0.5, (sh - h) * 0.5 - 20.0 * u);
         Self {
             u,
@@ -218,12 +232,13 @@ impl Marco {
             w,
             h,
             alto_fila,
+            parrafo,
         }
     }
 
     /// La linea base de la primera fila: bajo el titulo y su filete.
     fn primera(&self) -> f32 {
-        self.y0 + (62.0 + 16.0 + 40.0) * self.u
+        self.y0 + (62.0 + 16.0 + 40.0) * self.u + self.parrafo
     }
 
     fn papel(&self) -> Rect {
@@ -252,6 +267,9 @@ pub struct Carta {
     /// Esperando la tecla o el boton nuevo para una accion.
     esperando: Option<Juego>,
     aviso: Option<(Texto, f64)>,
+    /// Hasta cuando no escucha: la oferta sale sola, sobre un KO donde se
+    /// aporrea el boton de reintentar, y se contestaria sin leerla.
+    sorda_hasta: f64,
 }
 
 impl Carta {
@@ -264,6 +282,7 @@ impl Carta {
             al_libro: false,
             esperando: None,
             aviso: None,
+            sorda_hasta: 0.0,
         }
     }
 
@@ -271,6 +290,18 @@ impl Carta {
     pub fn entreacto_de_practica() -> Self {
         Self {
             al_libro: true,
+            ..Self::entreacto()
+        }
+    }
+
+    /// La oferta del modo sencillo. El cursor empieza en que no: se llega
+    /// aqui machacando el boton de reintentar, y un cambio de dificultad no
+    /// se acepta sin querer.
+    pub fn oferta() -> Self {
+        Self {
+            pantalla: Pantalla::Oferta,
+            cursor: 1,
+            sorda_hasta: get_time() + 0.6,
             ..Self::entreacto()
         }
     }
@@ -293,6 +324,7 @@ impl Carta {
 
     fn filas(&self) -> Vec<Fila> {
         match self.pantalla {
+            Pantalla::Oferta => vec![Fila::ProbarSencillo, Fila::SeguirIgual],
             Pantalla::Entreacto => vec![Fila::Seguir, Fila::Reintentar, Fila::Mapa, Fila::Opciones],
             Pantalla::Opciones => {
                 // El idioma, lo primero: quien no entiende el que hay lo
@@ -324,6 +356,14 @@ impl Carta {
         }
     }
 
+    /// Lo que se lee antes de las filas: solo la oferta tiene algo que contar.
+    fn lineas(&self) -> &'static [Texto] {
+        match self.pantalla {
+            Pantalla::Oferta => &[Texto::Oferta1, Texto::Oferta2, Texto::Oferta3],
+            _ => &[],
+        }
+    }
+
     fn ir(&mut self, p: Pantalla, cursor: usize) {
         self.pantalla = p;
         self.cursor = cursor;
@@ -334,6 +374,7 @@ impl Carta {
     fn atras(&mut self) -> Orden {
         match self.pantalla {
             Pantalla::Entreacto => Orden::Seguir,
+            Pantalla::Oferta => Orden::Rechazar,
             Pantalla::Opciones if self.desde_titulo => Orden::Seguir,
             Pantalla::Opciones => {
                 self.ir(Pantalla::Entreacto, 3);
@@ -359,6 +400,7 @@ impl Carta {
             al_libro: self.al_libro,
             esperando: None,
             aviso: None,
+            sorda_hasta: 0.0,
         }
         .filas()
     }
@@ -366,12 +408,16 @@ impl Carta {
     /// Un frame de entrada. Cambia `op` en el sitio; quien llama lo guarda si
     /// ha cambiado.
     pub fn entrada(&mut self, e: &Entrada, op: &mut Opciones) -> Option<Orden> {
+        if get_time() < self.sorda_hasta {
+            return None;
+        }
         if let Some(j) = self.esperando {
             return self.capturar(e, op, j);
         }
         // La R y el Select reintentan tambien desde aqui: son el atajo, y el
         // entreacto es donde mas se busca.
-        if e.pulsado(Accion::Reintentar) && !self.desde_titulo {
+        if e.pulsado(Accion::Reintentar) && !self.desde_titulo && self.pantalla != Pantalla::Oferta
+        {
             return Some(Orden::Reintentar);
         }
         // Start con el entreacto abierto lo cierra, como en cualquier juego.
@@ -384,7 +430,7 @@ impl Carta {
         // papel es volver.
         let mut tocada = false;
         if let Some(p) = e.toque() {
-            let m = Marco::de(n, screen_width(), screen_height());
+            let m = Marco::de(n, self.lineas().len(), screen_width(), screen_height());
             match m.fila_en(p, n) {
                 Some(i) => {
                     self.cursor = i;
@@ -434,6 +480,8 @@ impl Carta {
             Fila::Sacudida => op.sacudida = !op.sacudida,
             Fila::PantallaCompleta => op.pantalla_completa = !op.pantalla_completa,
             _ if !aceptar => return None,
+            Fila::ProbarSencillo => return Some(Orden::Aceptar),
+            Fila::SeguirIgual => return Some(Orden::Rechazar),
             Fila::Seguir => return Some(Orden::Seguir),
             Fila::Reintentar => return Some(Orden::Reintentar),
             Fila::Mapa => return Some(Orden::Mapa),
@@ -496,7 +544,7 @@ impl Carta {
         draw_rectangle(0.0, 0.0, sw, sh, fade(TINTA, 0.78));
 
         let filas = self.filas();
-        let m = Marco::de(filas.len(), sw, sh);
+        let m = Marco::de(filas.len(), self.lineas().len(), sw, sh);
         let Marco {
             u,
             x0,
@@ -504,6 +552,7 @@ impl Carta {
             w,
             h,
             alto_fila,
+            ..
         } = m;
         let cx = sw * 0.5;
 
@@ -525,6 +574,7 @@ impl Carta {
 
         let titulo = match self.pantalla {
             Pantalla::Entreacto => Texto::Entreacto,
+            Pantalla::Oferta => Texto::OfertaTitulo,
             Pantalla::Opciones => Texto::Opciones,
             Pantalla::Controles(Dispositivo::Teclado) => Texto::ElTeclado,
             Pantalla::Controles(Dispositivo::Mando | Dispositivo::Tactil) => Texto::ElMando,
@@ -537,6 +587,11 @@ impl Carta {
         draw_line(cx - media, ry, cx - 10.0 * u, ry, 1.5 * u, TINTA);
         draw_line(cx + 10.0 * u, ry, cx + media, ry, 1.5 * u, TINTA);
         draw_poly(cx, ry, 4, 5.0 * u, 45.0, TINTA);
+
+        for (i, linea) in self.lineas().iter().enumerate() {
+            let y = ry + (30.0 + ALTO_LINEA * i as f32) * u;
+            fuentes::centrado(tx(*linea), cx, y, 19.0 * u, Cara::Cuerpo, TINTA);
+        }
 
         let playstation = e.mando.playstation();
         let mut y = m.primera();
@@ -649,6 +704,8 @@ impl Carta {
     ) -> (&'static str, Option<Vec<Trozo>>) {
         let si_no = |b: bool| Some(txt(tx(if b { Texto::Si } else { Texto::No })));
         let (texto, valor) = match f {
+            Fila::ProbarSencillo => (Texto::OfertaSi, None),
+            Fila::SeguirIgual => (Texto::OfertaNo, None),
             Fila::Seguir => (Texto::FilaSeguir, Some(n.pausa.clone())),
             Fila::Reintentar => (Texto::FilaReintentar, Some(n.reintentar.clone())),
             Fila::Mapa if self.al_libro => (Texto::FilaLibro, None),
@@ -755,7 +812,7 @@ mod tests {
 
     #[test]
     fn se_toca_la_fila_que_se_ve() {
-        let m = Marco::de(4, 960.0, 540.0);
+        let m = Marco::de(4, 0, 960.0, 540.0);
         let x = m.x0 + m.w * 0.5;
         // En la linea de cada una, y un poco por encima, que es donde va la
         // banda de la elegida.

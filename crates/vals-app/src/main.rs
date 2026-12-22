@@ -9,7 +9,7 @@ use vals_core::boss::BossDef;
 use vals_core::paseo::{Paseo, PaseoDef, VISTA_H, VISTA_W};
 use vals_core::pista::Pista;
 use vals_core::replay::{GOLDEN_REPLAY, Replay};
-use vals_core::{DT, Events, InputFrame, MAX_BULLETS, Mode, Recorder, World, nota};
+use vals_core::{DT, Dificultad, Events, InputFrame, MAX_BULLETS, Mode, Recorder, World, nota};
 
 mod acciones;
 mod ambiente;
@@ -334,6 +334,8 @@ async fn run_game() {
     let mut entrada = Entrada::new();
     // El entreacto, o las opciones desde el titulo.
     let mut carta: Option<Carta> = None;
+    // Si en el KO de este paseo toca ofrecer el modo sencillo.
+    let mut ofrecer = false;
     // Desde cuando esta el KO en pantalla. Ver `GRACIA_FIN`.
     let mut fin_desde: Option<f64> = None;
     #[cfg(not(target_arch = "wasm32"))]
@@ -473,6 +475,14 @@ async fn run_game() {
         } else {
             fin_desde.is_some_and(|t| get_time() - t > GRACIA_FIN)
         };
+        // Atascado en la calle: se ofrece el modo sencillo (ver `Oferta`), en
+        // cuanto se ha podido leer el KO.
+        if ofrecer && listo && carta.is_none() && escena == Escena::Paseo && acabado {
+            ofrecer = false;
+            carta = Some(Carta::oferta());
+        }
+        // El frame en que sale, la tecla ya es suya y no del KO de debajo.
+        let libre = libre && carta.is_none();
         let mut orden = None;
         if let Some(c) = carta.as_mut() {
             let antes = progreso.opciones;
@@ -482,6 +492,16 @@ async fn run_game() {
             }
             match orden {
                 Some(Orden::Tic) => audio.play(Sfx::Graze, 0.7),
+                Some(o @ (Orden::Aceptar | Orden::Rechazar)) => {
+                    if o == Orden::Aceptar {
+                        progreso.opciones.dificultad = Dificultad::Sencillo;
+                        progreso.oferta.llegar();
+                    } else {
+                        progreso.oferta.no();
+                    }
+                    progreso.guardar();
+                    carta = None;
+                }
                 Some(_) => carta = None,
                 None => {}
             }
@@ -502,7 +522,7 @@ async fn run_game() {
         // Reintentar: desde el entreacto, con la R o el Select en cualquier
         // momento, y con aceptar en el KO.
         let reintentar = jugando
-            && (orden == Some(Orden::Reintentar)
+            && (matches!(orden, Some(Orden::Reintentar | Orden::Aceptar))
                 || libre && entrada.pulsado(Accion::Reintentar)
                 || acabado && listo && !ganado && aceptar);
         // Salir a la pista: desde el entreacto, o al acabar. ESC y Start
@@ -950,6 +970,10 @@ async fn run_game() {
                         }
                         if andando {
                             intento.apuntar(&mut progreso.marcas, &p.events, 0);
+                            if p.derrota && p.dificultad == Dificultad::Normal {
+                                ofrecer = progreso.oferta.caer();
+                                progreso.guardar();
+                            }
                         }
                         eventos.merge(&p.events);
                         // Las chispas del paseo salen tick a tick: cada una
@@ -1171,7 +1195,9 @@ async fn run_game() {
                 && let Some((_, p)) = paseo.as_ref()
                 && p.completado.is_some()
             {
-                intento.cerrar_paseo(&mut progreso.marcas, (p.fichas_cogidas(), p.fichas.len()));
+                let fichas = (p.fichas_cogidas(), p.fichas.len());
+                intento.cerrar_paseo(&mut progreso.marcas, fichas, p.dificultad);
+                progreso.oferta.llegar();
             }
         }
 
@@ -1434,10 +1460,12 @@ fn presentar(world: &World) -> Cartela {
     cartela
 }
 
-/// Un paseo recien empezado con lo que se lleva puesto, y sin las fichas que
+/// Un paseo recien empezado con lo que se lleva puesto, en la dificultad de
+/// las opciones y sin las fichas que
 /// ya son tuyas: esas no vuelven a estar en la calle.
 fn nuevo_paseo(def: &PaseoDef, progreso: &Guardado) -> Paseo {
-    let mut p = Paseo::con_equipo(def.clone(), SEED, progreso.equipo);
+    let mut p = Paseo::con_equipo(def.clone(), SEED, progreso.equipo)
+        .con_dificultad(progreso.opciones.dificultad);
     for (i, f) in p.fichas.iter_mut().enumerate() {
         *f = progreso.tiene_ficha(&def.nombre, i);
     }

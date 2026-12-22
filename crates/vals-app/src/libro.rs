@@ -288,8 +288,8 @@ impl Intento {
 
     /// Paseo andado hasta la puerta, con las fichas que son tuyas de las que
     /// tiene.
-    pub fn cerrar_paseo(&mut self, marcas: &mut Marcas, fichas: (usize, usize)) {
-        self.cerrar(marcas, None, Some(fichas), false);
+    pub fn cerrar_paseo(&mut self, marcas: &mut Marcas, fichas: (usize, usize), d: Dificultad) {
+        self.cerrar(marcas, None, Some(fichas), d == Dificultad::Sencillo);
     }
 
     fn cerrar(
@@ -573,7 +573,11 @@ pub fn tarjeta_de_paseo(t: &Tarjeta, nombre: &str, l: &Layout, teclas: &Nombres)
         (tx(Texto::FichasFila), format!("{tuyas} / {total}")),
         (tx(Texto::Golpes), m.golpes.to_string()),
     ];
-    let y = tarjeta(l, r, nombre, tx(Texto::HastaLaPuerta), &filas, a);
+    let mut sub = tx(Texto::HastaLaPuerta).to_owned();
+    if t.sencillo {
+        sub = format!("{sub} - {}", tx(Texto::EnSencillo));
+    }
+    let y = tarjeta(l, r, nombre, &sub, &filas, a);
     if edad > LEER as f32 / TICK_HZ as f32 {
         let s = l.to_screen(r.x + w * 0.5, y + 2.0);
         let ayuda = textos::seguir(&teclas.aceptar);

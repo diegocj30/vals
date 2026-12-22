@@ -187,10 +187,7 @@ pub fn encima(p: &Paseo, l: &Layout, corazones: &mut draw::Corazones, n: &Nombre
         l.to_screen(0.0, VISTA_H),
         l,
         corazones,
-        (
-            p.vidas,
-            vals_core::paseo::VIDAS + p.equipo.amuleto.vidas_extra(),
-        ),
+        (p.vidas, p.vidas_de_salida()),
         p.terminado(),
         &p.jugadora,
         &n.super_,
