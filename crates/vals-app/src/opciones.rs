@@ -222,7 +222,9 @@ struct Marco {
 
 impl Marco {
     fn de(filas: usize, lineas: usize, sw: f32, sh: f32) -> Self {
-        let u = (sh / 860.0).clamp(0.6, 1.4);
+        // Lo que quepa a lo alto y a lo ancho: de pie en un movil manda lo
+        // segundo, y el papel se salia por los lados.
+        let u = (sh / 860.0).min(sw / 500.0).clamp(0.6, 1.4);
         let alto_fila = 34.0 * u;
         // Arriba el titulo, en medio las filas y abajo el pie: la ayuda va
         // dentro del papel, que sobre la sala oscura competia con lo de detras.
