@@ -222,7 +222,9 @@ impl Marco {
         let alto_fila = 34.0 * u;
         // Arriba el titulo, en medio las filas y abajo el pie: la ayuda va
         // dentro del papel, que sobre la sala oscura competia con lo de detras.
-        let parrafo = ALTO_LINEA * u * lineas as f32;
+        // Con parrafo, un poco de aire entre el y las filas.
+        let aire = if lineas > 0 { 14.0 } else { 0.0 };
+        let parrafo = (ALTO_LINEA * lineas as f32 + aire) * u;
         let (w, h) = (470.0 * u, 184.0 * u + alto_fila * filas as f32 + parrafo);
         let (x0, y0) = ((sw - w) * 0.5, (sh - h) * 0.5 - 20.0 * u);
         Self {
