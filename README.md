@@ -135,7 +135,9 @@ instrumento por cada baile ganado**.
   no quita vidas, no se graba y no apunta nada en el guardado. También se
   ofrece al caer, para practicar justo la figura que te ha tumbado.
 - **Sencillo.** Para quien no ha jugado nunca a esto: la mitad de balas, una
-  figura menos por baile y la nota hasta B.
+  figura menos por baile y la nota hasta B. En los paseos, la mitad de
+  enemigos, dos corazones más y sin portero. Si te atascas en uno, el juego te
+  lo ofrece.
 
 Y por todas partes: corazones en el HUD, cambios de figura que se ven (las
 balas barridas estallan), **parry** de las balas rosas para llenar el medidor y
@@ -144,7 +146,7 @@ vez de huir de todas.
 
 ## Cómo está hecho
 
-| 0 imágenes | 32.000 balas a 144 fps | 4 KB por 30 s de partida | 523 tests |
+| 0 imágenes | 32.000 balas a 144 fps | 4 KB por 30 s de partida | 527 tests |
 |:---:|:---:|:---:|:---:|
 | Todo se dibuja con código, y la música se sintetiza al arrancar | Render instanciado; con las primitivas de macroquad, 30 fps | Una partida es una semilla y la lista de inputs | Entre ellos, bots que recorren cada paseo de punta a punta |
 

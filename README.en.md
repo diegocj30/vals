@@ -140,7 +140,8 @@ for every dance you win**.
   It is also offered when you fall, to practise exactly the figure that beat
   you.
 - **Simple.** For first-timers: half the bullets, one figure fewer per dance
-  and grades up to B.
+  and grades up to B. On the promenades, half the enemies, two extra hearts and
+  no doorkeeper. Get stuck on one and the game offers it.
 
 And everywhere: hearts on the HUD, figure changes you can see (swept bullets
 burst), **parry** on pink bullets to fill the meter and a **super** that clears
@@ -149,7 +150,7 @@ all of them.
 
 ## How it's built
 
-| 0 images | 32,000 bullets at 144 fps | 4 KB per 30 s of play | 523 tests |
+| 0 images | 32,000 bullets at 144 fps | 4 KB per 30 s of play | 527 tests |
 |:---:|:---:|:---:|:---:|
 | Everything is drawn in code, and the music is synthesized at startup | Instanced rendering; with macroquad's primitives, 30 fps | A run is a seed plus the list of inputs | Including bots that play every promenade end to end |
 

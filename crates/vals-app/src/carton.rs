@@ -43,8 +43,10 @@ pub(crate) fn rotulo(s: &str, cx: f32, y: f32, tam: f32, canto: Color, a: f32) {
         fade(TINTA, 0.10 * a),
     );
     let hondo = mezcla(canto, TINTA, 0.42);
-    for k in (1..=3).rev() {
-        let d = k as f32 * 2.2 * u;
+    // El canto, a pasos de dos pixeles o menos: mas largos se ven los escalones.
+    let n = (3.3 * u).ceil().max(3.0);
+    for k in (1..=n as u32).rev() {
+        let d = k as f32 / n * 6.6 * u;
         gordo(s, cx + d * 0.8, y + d, tam, 5.6 * u, fade(TINTA, a));
         gordo(s, cx + d * 0.8, y + d, tam, 3.8 * u, fade(hondo, a));
     }
