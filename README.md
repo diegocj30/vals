@@ -1,3 +1,5 @@
+https://github.com/user-attachments/assets/b4725b0c-12d9-4fee-8ce0-46bcbdb98d63
+
 <div align="center">
 
 <img src="web/icono.svg" width="96" alt="El lazo escarlata de VALS">
@@ -16,8 +18,6 @@ Cinco jefes que son cinco bailes, y sus balas son la coreografía.
 ![Arte](https://img.shields.io/badge/arte-todo_código-c9a227)
 
 **Español** · [English](README.en.md)
-
-<img src="docs/media/triana.gif" alt="El paseo de Triana: Escarlata cruza el Guadalquivir saltando de barca en barca" width="100%">
 
 </div>
 
@@ -87,7 +87,7 @@ cierra hasta tumbarlo.
 <tr>
 <td align="center" width="20%"><img src="docs/media/paseos/viena.jpg" alt="Viena: la barca del fiacre"></td>
 <td align="center" width="20%"><img src="docs/media/paseos/arrabal.jpg" alt="El arrabal: el tranvía"></td>
-<td align="center" width="20%"><img src="docs/media/paseos/chicago.jpg" alt="Chicago: el tren elevado"></td>
+<td align="center" width="20%"><img src="docs/media/paseos/chicago.jpg" alt="Chicago: por las azoteas"></td>
 <td align="center" width="20%"><img src="docs/media/paseos/montmartre.jpg" alt="Montmartre: las aspas del molino"></td>
 <td align="center" width="20%"><img src="docs/media/paseos/triana.jpg" alt="Triana: el puente de barcas"></td>
 </tr>

@@ -1,3 +1,5 @@
+https://github.com/user-attachments/assets/a0e679dc-a540-4db8-86d0-dfdc45787243
+
 <div align="center">
 
 <img src="web/icono.svg" width="96" alt="The scarlet bow of VALS">
@@ -16,8 +18,6 @@ Five bosses that are five dances, and their bullets are the choreography.
 ![Art](https://img.shields.io/badge/art-all_code-c9a227)
 
 [Español](README.md) · **English**
-
-<img src="docs/media/triana.gif" alt="The Triana promenade: Scarlet crosses the Guadalquivir jumping from boat to boat" width="100%">
 
 </div>
 
@@ -91,7 +91,7 @@ you beat it.
 <tr>
 <td align="center" width="20%"><img src="docs/media/paseos/viena.jpg" alt="Vienna: the fiacre's boat"></td>
 <td align="center" width="20%"><img src="docs/media/paseos/arrabal.jpg" alt="The arrabal: the tram"></td>
-<td align="center" width="20%"><img src="docs/media/paseos/chicago.jpg" alt="Chicago: the elevated train"></td>
+<td align="center" width="20%"><img src="docs/media/paseos/chicago.jpg" alt="Chicago: across the rooftops"></td>
 <td align="center" width="20%"><img src="docs/media/paseos/montmartre.jpg" alt="Montmartre: the windmill sails"></td>
 <td align="center" width="20%"><img src="docs/media/paseos/triana.jpg" alt="Triana: the bridge of boats"></td>
 </tr>
