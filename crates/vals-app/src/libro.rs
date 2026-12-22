@@ -29,12 +29,14 @@ use vals_core::{ARENA_H, ARENA_W, TICK_HZ};
 use vals_core::{Dificultad, Events, World};
 
 use crate::acciones::{Accion, Entrada, Nombres};
+use crate::carton;
 use crate::draw::{Layout, fade, paspartu};
 use crate::fuentes::{self, Cara};
 use crate::glifos;
 use crate::guardado::Guardado;
 use crate::idioma::{Texto, nombre, tx};
 use crate::jefes;
+use crate::luz::{draw_circle, draw_circle_lines};
 use crate::paleta::{self, PAPEL, TINTA, TINTA_TENUE};
 
 /// Todo lo que se lee en pantalla, junto: los textos estan en `idioma`, y
@@ -441,7 +443,7 @@ fn tarjeta(l: &Layout, r: Rect, titulo: &str, sub: &str, filas: &[(&str, String)
 
     let cx = r.x + r.w * 0.5;
     let s = p(cx, r.y + 42.0);
-    fuentes::centrado(titulo, s.x, s.y, l.len(24.0), Cara::Titulo, fade(TINTA, a));
+    carton::gordo(titulo, s.x, s.y, l.len(24.0), l.len(0.45), fade(TINTA, a));
     let mut y = r.y + 52.0;
     if !sub.is_empty() {
         let s = p(cx, y + 14.0);
@@ -782,14 +784,7 @@ pub fn pagina(
     );
 
     let s = p(320.0, 70.0);
-    fuentes::centrado(
-        tx(Texto::ElLibro),
-        s.x,
-        s.y,
-        l.len(46.0),
-        Cara::Titulo,
-        TINTA,
-    );
+    carton::gordo(tx(Texto::ElLibro), s.x, s.y, l.len(46.0), l.len(0.9), TINTA);
     let s = p(320.0, 95.0);
     fuentes::centrado(
         tx(Texto::Temporada),
@@ -802,7 +797,7 @@ pub fn pagina(
 
     let seccion = |y: f32, titulo: &str| {
         let s = p(320.0, y);
-        fuentes::centrado(titulo, s.x, s.y, l.len(19.0), Cara::Titulo, TINTA);
+        carton::gordo(titulo, s.x, s.y, l.len(19.0), l.len(0.35), TINTA);
         // Los filetes, hasta el titulo y no mas: "THE PROMENADES" no mide lo
         // que "LOS BAILES".
         let media = fuentes::medir(titulo, l.len(19.0), Cara::Titulo).width / l.len(1.0) * 0.5;

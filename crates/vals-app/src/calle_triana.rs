@@ -26,22 +26,15 @@ use vals_core::paseo::{
 };
 use vals_core::rng::Pcg32;
 
+use crate::ambiente;
 use crate::calle::{self, HUESO, ROSA, con_tinta, draw_rect_lines};
 use crate::draw::{Layout, fade};
 use crate::escenarios::{arco, circulo, linea, rect, tri};
 use crate::fuentes::{self, Cara};
 use crate::idioma::nombre;
+use crate::luz::{self, draw_circle, draw_circle_lines, draw_ellipse};
 use crate::paleta::{LUZ, TINTA};
 
-// La tarde de Sevilla: violeta arriba y naranja abajo, donde se pone el sol.
-const CIELO: [Color; 6] = [
-    color_u8!(40, 26, 60, 255),
-    color_u8!(62, 34, 72, 255),
-    color_u8!(96, 46, 78, 255),
-    color_u8!(140, 64, 76, 255),
-    color_u8!(186, 94, 72, 255),
-    color_u8!(220, 132, 82, 255),
-];
 const SOL: Color = color_u8!(250, 200, 124, 255);
 /// Sevilla al fondo, en una tinta: mas oscura que el horizonte encendido.
 const LEJOS: Color = color_u8!(92, 42, 64, 255);
@@ -118,7 +111,9 @@ fn el_rio(p: &Paseo) -> Option<(f32, f32)> {
 pub fn fondo(p: &Paseo, l: &Layout, capa: &dyn Fn(f32) -> Layout, cam: f32, pulso: f32, t: f32) {
     cielo(l, pulso);
     sevilla(&capa(0.12), cam * 0.12, pulso);
+    ambiente::bruma(l, 90.0, 360.0, color_u8!(246, 140, 84, 255), 0.44);
     casas(&capa(0.4), cam * 0.4, pulso);
+    ambiente::bruma(l, 250.0, 460.0, color_u8!(96, 38, 60, 255), 0.44);
     puente(p, &capa(0.6), cam, pulso);
     maestranza(&capa(1.0), cam);
     naranjos(p, &capa(1.0), cam, pulso, t);
@@ -127,21 +122,32 @@ pub fn fondo(p: &Paseo, l: &Layout, capa: &dyn Fn(f32) -> Layout, cam: f32, puls
 /// El cielo de la tarde, el sol poniendose y las primeras estrellas. Quietos:
 /// estan tan lejos que moverlos seria mentir.
 fn cielo(l: &Layout, pulso: f32) {
-    let alto = 420.0 / CIELO.len() as f32;
-    for (i, c) in CIELO.into_iter().enumerate() {
-        rect(l, 0.0, alto * i as f32, VISTA_W, alto + 1.0, c);
-    }
-    rect(l, 0.0, 420.0, VISTA_W, VISTA_H - 420.0, CIELO[5]);
-    circulo(l, 610.0, 320.0, 110.0, fade(SOL, 0.08 + 0.04 * pulso));
-    circulo(l, 610.0, 320.0, 64.0, fade(SOL, 0.22));
-    circulo(l, 610.0, 320.0, 42.0, SOL);
+    // La tarde de Sevilla: violeta arriba y naranja abajo, donde se pone el sol.
+    let paradas = [
+        (0.0, color_u8!(36, 22, 64, 255)),
+        (0.24, color_u8!(98, 40, 84, 255)),
+        (0.42, color_u8!(188, 70, 78, 255)),
+        (0.56, color_u8!(244, 134, 74, 255)),
+        (0.68, color_u8!(255, 194, 112, 255)),
+        (1.0, color_u8!(250, 176, 104, 255)),
+    ];
     // Arriba ya es de noche; abajo aun no.
-    let mut rng = Pcg32::new(0x7A1A_4A00);
-    for _ in 0..18 {
-        let (x, y) = (rng.next_f32() * VISTA_W, rng.next_f32() * 110.0);
-        let brillo = 0.3 + 0.5 * rng.next_f32();
-        circulo(l, x, y, 1.1, fade(HUESO, brillo * (0.6 + 0.4 * pulso)));
-    }
+    ambiente::cielo(l, &paradas, 0x7A1A_4A00, 26, pulso);
+    let aura = color_u8!(255, 190, 96, 255);
+    let (c, r) = (l.to_screen(610.0, 320.0), l.len(420.0));
+    luz::halo(c, r, r * 0.8, fade(aura, 0.42 + 0.10 * pulso));
+    ambiente::astro(l, 610.0, 320.0, 44.0, color_u8!(255, 236, 178, 255), aura);
+    ambiente::nubes(
+        l,
+        &[
+            (420.0, 226.0, 170.0),
+            (760.0, 196.0, 140.0),
+            (150.0, 170.0, 130.0),
+            (880.0, 262.0, 120.0),
+        ],
+        color_u8!(136, 52, 78, 215),
+        color_u8!(255, 186, 112, 200),
+    );
 }
 
 /// Sevilla a lo lejos, en una tinta: tejados bajos, la catedral con sus
@@ -244,7 +250,7 @@ fn casas(l: &Layout, desde: f32, pulso: f32) {
             linea(l, (cx - 22.0, techo - 70.0), (cx - 22.0, techo), 2.0, TINTA);
             linea(l, (cx + 22.0, techo - 70.0), (cx + 22.0, techo), 2.0, TINTA);
         }
-        rect(l, x0, techo, VANO + 1.0, alto, CAL_FONDO);
+        ambiente::pared(l, x0, techo, VANO + 1.0, alto, CAL_FONDO);
         rect(l, x0, base - 34.0, VANO + 1.0, 34.0, fade(ALMAGRA, 0.75));
         linea(l, (x0, base - 34.0), (x0 + VANO, base - 34.0), 1.5, TINTA);
         // El alero de teja.
@@ -265,7 +271,7 @@ fn casas(l: &Layout, desde: f32, pulso: f32) {
                 APAGADA
             };
             let wy = techo + 22.0;
-            rect(l, wx - 13.0, wy, 26.0, 38.0, c);
+            ambiente::cristal(l, wx - 13.0, wy, 26.0, 38.0, c);
             draw_rect_lines(l, wx - 13.0, wy, 26.0, 38.0, 1.8);
             rect(l, wx - 18.0, wy + 38.0, 36.0, 4.0, CAL_SOMBRA);
             for bx in 0..5 {
@@ -407,7 +413,7 @@ fn maestranza(l: &Layout, cam: f32) {
         return;
     }
     let (arriba, base) = (230.0, SUELO_Y);
-    rect(l, x0, arriba, x1 - x0, base - arriba, CAL_FONDO);
+    ambiente::pared(l, x0, arriba, x1 - x0, base - arriba, CAL_FONDO);
     rect(l, x0, arriba, x1 - x0, 16.0, fade(ALBERO, 0.85));
     linea(l, (x0, arriba + 16.0), (x1, arriba + 16.0), 2.0, TINTA);
     linea(l, (x0, arriba), (x1, arriba), 2.5, TINTA);
@@ -502,13 +508,7 @@ fn naranjos(p: &Paseo, l: &Layout, cam: f32, pulso: f32, t: f32) {
 /// Una farola fernandina: el baculo de hierro y el farol de seis caras.
 fn farola(l: &Layout, x: f32, pulso: f32) {
     let arriba = 300.0;
-    tri(
-        l,
-        (x - 8.0, arriba + 10.0),
-        (x - 80.0, SUELO_Y),
-        (x + 80.0, SUELO_Y),
-        fade(LUZ, 0.05 + 0.05 * pulso),
-    );
+    ambiente::luz_de_farola(l, x, arriba, SUELO_Y, 92.0, pulso);
     rect(l, x - 3.0, arriba, 6.0, SUELO_Y - arriba, HIERRO);
     rect(l, x - 8.0, SUELO_Y - 16.0, 16.0, 16.0, HIERRO);
     tri(

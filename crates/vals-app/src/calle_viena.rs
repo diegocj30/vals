@@ -16,6 +16,7 @@ use vals_core::paseo::{
 use crate::calle::{HUESO, ROSA, con_tinta};
 use crate::draw::{Layout, fade};
 use crate::escenarios::{arco, circulo, linea, rect, tri};
+use crate::luz::{draw_circle, draw_circle_lines, draw_ellipse};
 use crate::paleta::{LUZ, ORO, TINTA};
 
 /// El otono del Prater: castano y ocre. Las rosas van en el rosa del parry.

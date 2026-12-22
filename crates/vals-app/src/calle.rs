@@ -26,6 +26,7 @@ use vals_core::player::PARRY_RADIUS;
 use vals_core::rng::Pcg32;
 
 use crate::acciones::Nombres;
+use crate::ambiente;
 use crate::calle_arrabal;
 use crate::calle_chicago;
 use crate::calle_montmartre;
@@ -36,6 +37,7 @@ use crate::escenarios::{Instrumento, arco, circulo, linea, musico, rect, tri};
 use crate::fuentes::{self, Cara};
 use crate::glifos;
 use crate::idioma::{Texto, nombre, tx, txf};
+use crate::luz::{self, draw_circle, draw_circle_lines, draw_ellipse};
 use crate::modista;
 use crate::paleta::{self, LUZ, ORO, PAPEL, TINTA};
 use crate::protagonista;
@@ -47,13 +49,6 @@ use crate::skeleton;
 const TALLA: f32 = 2.0;
 
 // La noche de Viena, de `escenarios::viena`, y lo que hace falta para la calle.
-const CIELO_ALTO: Color = color_u8!(14, 16, 36, 255);
-const CIELO: Color = color_u8!(20, 24, 50, 255);
-const CIELO_MEDIO: Color = color_u8!(30, 38, 74, 255);
-/// El horizonte, aclarado por las luces de la ciudad: es lo que deja ver la
-/// silueta de Viena **mas oscura** que el cielo, que es como se ve una ciudad
-/// de noche.
-const CIELO_BAJO: Color = color_u8!(52, 64, 112, 255);
 const LEJOS: Color = color_u8!(22, 26, 52, 255);
 const PIEDRA: Color = color_u8!(38, 42, 72, 255);
 const PIEDRA_CLARA: Color = color_u8!(52, 56, 92, 255);
@@ -70,8 +65,6 @@ const MARMOL: Color = color_u8!(226, 216, 198, 255);
 const MADERA: Color = color_u8!(98, 50, 40, 255);
 pub(crate) const HUESO: Color = color_u8!(240, 232, 212, 255);
 pub(crate) const ROSA: Color = color_u8!(238, 112, 158, 255);
-const DISPARO: Color = color_u8!(248, 238, 206, 255);
-const DEFEAT: Color = color_u8!(214, 78, 84, 255);
 const TEXTO: Color = color_u8!(216, 200, 170, 255);
 const TEXTO_TENUE: Color = color_u8!(142, 124, 102, 255);
 const VELO: Color = color_u8!(20, 13, 15, 205);
@@ -150,6 +143,15 @@ pub fn dibujar(p: &Paseo, alpha: f32, l: &Layout, pulso: f32, baile: usize) {
             puerta(p, &calle, alpha, t, tintas);
         }
     }
+    // Lo de aqui al borde es suelo: se va perdiendo hacia abajo.
+    if p.def.escaleras.is_empty() {
+        ambiente::suelo(l, SUELO_Y + 14.0);
+    }
+    for e in &p.enemigos {
+        ambiente::sombra(&calle, &p.def, e.pos.x, e.pos.y + e.tipo.radio(), 24.0);
+    }
+    let yo = p.jugadora.render_pos(alpha);
+    ambiente::sombra(&calle, &p.def, yo.x, yo.y + PIES, 24.0);
     fichas(p, &calle, t);
     for e in &p.enemigos {
         enemigo(e, &calle, p.tick, t, p.def.tiempo, tintas);
@@ -166,7 +168,9 @@ pub fn dibujar(p: &Paseo, alpha: f32, l: &Layout, pulso: f32, baile: usize) {
 fn fondo_de_viena(p: &Paseo, l: &Layout, capa: &dyn Fn(f32) -> Layout, cam: f32, pulso: f32) {
     cielo(l, pulso);
     silueta_de_viena(&capa(0.15), cam * 0.15);
+    ambiente::bruma(l, 120.0, 330.0, color_u8!(120, 138, 196, 255), 0.42);
     fachadas(&capa(0.45), cam * 0.45, pulso);
+    ambiente::bruma(l, 300.0, 460.0, color_u8!(16, 18, 44, 255), 0.45);
     balaustrada(&capa(0.75), cam * 0.75);
     farolas(p, &capa(1.0), cam, pulso);
 }
@@ -175,6 +179,7 @@ fn fondo_de_viena(p: &Paseo, l: &Layout, capa: &dyn Fn(f32) -> Layout, cam: f32,
 /// las cartas, el camino a la puerta y el KO. Va aparte de `dibujar` para que
 /// las chispas queden entre la calle y el papel, como en el combate.
 pub fn encima(p: &Paseo, l: &Layout, corazones: &mut draw::Corazones, n: &Nombres) {
+    ambiente::remate(l);
     draw::paspartu_de(l, vec2(VISTA_W, VISTA_H));
     let o = l.to_screen(0.0, 0.0);
     let w = l.len(VISTA_W);
@@ -208,7 +213,7 @@ pub fn encima(p: &Paseo, l: &Layout, corazones: &mut draw::Corazones, n: &Nombre
     // El nombre del paseo arriba a la derecha, con sombra de tinta, como el
     // del baile en el combate.
     for (texto, y, tam, cara) in [
-        (nombre(&p.def.nombre), 34.0, 19.0, Cara::Titulo),
+        (nombre(&p.def.nombre), 34.0, 20.0, Cara::Cuerpo),
         (nombre(&p.def.subtitulo), 52.0, 14.0, Cara::Cuerpo),
     ] {
         fuentes::derecha(
@@ -274,20 +279,26 @@ pub fn encima(p: &Paseo, l: &Layout, corazones: &mut draw::Corazones, n: &Nombre
 /// El cielo, la luna y las estrellas. No se mueven con la camara: estan tan
 /// lejos que moverlos seria mentir.
 fn cielo(l: &Layout, pulso: f32) {
-    let franjas = [CIELO_ALTO, CIELO, CIELO_MEDIO, CIELO_BAJO];
-    let alto = VISTA_H / franjas.len() as f32;
-    for (i, c) in franjas.into_iter().enumerate() {
-        rect(l, 0.0, alto * i as f32, VISTA_W, alto + 1.0, c);
-    }
-    let mut rng = Pcg32::new(0x0E57_2E11A);
-    for _ in 0..40 {
-        let (x, y) = (rng.next_f32() * VISTA_W, rng.next_f32() * 260.0);
-        let brillo = 0.4 + 0.6 * rng.next_f32();
-        circulo(l, x, y, 1.2, fade(HUESO, brillo * (0.6 + 0.4 * pulso)));
-    }
-    let luna = color_u8!(238, 228, 196, 255);
-    circulo(l, 800.0, 84.0, 46.0, fade(luna, 0.08));
-    circulo(l, 800.0, 84.0, 28.0, luna);
+    let paradas = [
+        (0.0, color_u8!(9, 11, 32, 255)),
+        (0.30, color_u8!(22, 30, 72, 255)),
+        (0.52, color_u8!(54, 74, 138, 255)),
+        (0.66, color_u8!(128, 140, 186, 255)),
+        (1.0, color_u8!(150, 150, 184, 255)),
+    ];
+    ambiente::cielo(l, &paradas, 0x0E57_2E11A, 70, pulso);
+    let luna = color_u8!(244, 236, 212, 255);
+    ambiente::astro(l, 800.0, 92.0, 31.0, luna, color_u8!(158, 182, 240, 255));
+    ambiente::nubes(
+        l,
+        &[
+            (700.0, 128.0, 90.0),
+            (880.0, 74.0, 60.0),
+            (250.0, 96.0, 110.0),
+        ],
+        color_u8!(30, 40, 86, 215),
+        color_u8!(140, 160, 214, 120),
+    );
 }
 
 /// Viena a lo lejos, en una sola tinta plana: la aguja de San Esteban, la
@@ -396,7 +407,7 @@ fn fachadas(l: &Layout, desde: f32, pulso: f32) {
             rect(l, cx - 10.0, TECHO - 48.0, 20.0, 6.0, PIEDRA_CLARA);
         }
         // El muro, con atico y cornisa.
-        rect(l, x0, TECHO, VANO + 1.0, SUELO_Y - TECHO, PIEDRA);
+        ambiente::pared(l, x0, TECHO, VANO + 1.0, SUELO_Y - TECHO, PIEDRA);
         rect(l, x0, TECHO - 12.0, VANO + 1.0, 12.0, PIEDRA_CLARA);
         linea(l, (x0, TECHO - 12.0), (x0 + VANO, TECHO - 12.0), 2.5, TINTA);
         rect(l, x0 - 4.0, TECHO + 28.0, VANO + 8.0, 8.0, PIEDRA_CLARA);
@@ -422,8 +433,13 @@ fn fachadas(l: &Layout, desde: f32, pulso: f32) {
         } else {
             NOCHE
         };
-        circulo(l, cx, arriba, ancho * 0.5, cristal);
-        rect(l, cx - ancho * 0.5, arriba, ancho, abajo - arriba, cristal);
+        if encendida {
+            let c = l.to_screen(cx, arriba + 30.0);
+            let r = l.len(105.0);
+            luz::halo(c, r, r * 1.15, fade(LUZ, 0.34 + 0.12 * pulso));
+        }
+        circulo(l, cx, arriba, ancho * 0.5, ambiente::claror(cristal));
+        ambiente::cristal(l, cx - ancho * 0.5, arriba, ancho, abajo - arriba, cristal);
         if encendida && rng.next_f32() < 0.5 {
             // Una pareja bailando al otro lado del cristal, en sombra.
             let bx = cx - 10.0 + rng.next_f32() * 20.0;
@@ -477,7 +493,7 @@ fn fachadas(l: &Layout, desde: f32, pulso: f32) {
         } else {
             NOCHE
         };
-        rect(l, cx - 20.0, 372.0, 40.0, 50.0, baja);
+        ambiente::cristal(l, cx - 20.0, 372.0, 40.0, 50.0, baja);
         draw_rect_lines(l, cx - 20.0, 372.0, 40.0, 50.0, 2.5);
     }
 }
@@ -546,13 +562,7 @@ fn farolas(p: &Paseo, l: &Layout, cam: f32, pulso: f32) {
     while x < cam + VISTA_W + CADA {
         if p.def.hay_suelo(x) && x < p.def.puerta - 250.0 {
             let arriba = 290.0;
-            tri(
-                l,
-                (x - 8.0, arriba + 12.0),
-                (x - 90.0, SUELO_Y),
-                (x + 90.0, SUELO_Y),
-                fade(LUZ, 0.06 + 0.06 * pulso),
-            );
+            ambiente::luz_de_farola(l, x, arriba + 2.0, SUELO_Y, 96.0, pulso);
             rect(l, x - 3.0, arriba, 6.0, SUELO_Y - arriba, TINTA);
             rect(l, x - 8.0, SUELO_Y - 14.0, 16.0, 14.0, TINTA);
             rect(l, x - 12.0, arriba - 22.0, 24.0, 26.0, TINTA);
@@ -634,6 +644,14 @@ pub(crate) fn acera(p: &Paseo, l: &Layout, cam: f32, t: f32, agua: Color) {
         }
         // El bordillo, claro, con el canto en tinta.
         rect(l, a0, SUELO_Y, b0 - a0, 14.0, ACERA);
+        rect(
+            l,
+            a0,
+            SUELO_Y + 1.5,
+            b0 - a0,
+            2.4,
+            luz::mezcla(ACERA, WHITE, 0.45),
+        );
         linea(l, (a0, SUELO_Y), (b0, SUELO_Y), 3.5, TINTA);
         linea(l, (a0, SUELO_Y + 14.0), (b0, SUELO_Y + 14.0), 1.5, TINTA);
         for x in [a, b] {
@@ -1163,12 +1181,10 @@ fn disparos(p: &Paseo, l: &Layout) {
             calle_arrabal::devuelta(d, l, p.tick as f32);
             continue;
         }
+        // Las mismas agujas escarlata del combate.
         let dir = d.vel.normalize_or_zero();
-        let cola = d.pos - dir * 16.0;
-        let (a, b) = ((cola.x, cola.y), (d.pos.x, d.pos.y));
-        linea(l, a, b, 6.0, TINTA);
-        linea(l, a, b, 3.0, DISPARO);
-        circulo(l, d.pos.x, d.pos.y, 3.2, DISPARO);
+        let s = l.to_screen(d.pos.x, d.pos.y);
+        draw::aguja(l, s, vec2(dir.x, dir.y), 3.4, 30.0);
     }
 }
 
@@ -1195,6 +1211,9 @@ fn dibujar_jugadora(p: &Paseo, alpha: f32, t: f32, l: &Layout) {
         1.0
     };
     let gesto = protagonista::Gesto::de(j, t);
+    // Su luz, que la despega de cualquier fachada.
+    let r = l.len(78.0);
+    luz::halo(centro, r, r, fade(LUZ, 0.24 * alfa));
     protagonista::dibujar(&pose, &gesto, centro, &ls, alfa, false);
 }
 
@@ -1266,31 +1285,13 @@ fn ko(p: &Paseo, l: &Layout, n: &Nombres) {
     let cx = o.x + w * 0.5;
     let mut y = o.y + h * 0.30;
 
-    let tam = 64.0;
-    let fin = tx(Texto::SeAcabo);
-    let ancho = fuentes::medir(fin, tam, Cara::Titulo).width;
-    let (rw, rh) = (ancho * 0.5 + 34.0, 44.0);
-    for (grosor, alfa, d) in [(4.0, 1.0, 0.0), (1.5, 0.6, 7.0)] {
-        draw_rectangle_lines(
-            cx - rw - d,
-            y - rh - d,
-            (rw + d) * 2.0,
-            (rh + d) * 2.0,
-            grosor,
-            fade(DEFEAT, alfa),
-        );
-    }
-    fuentes::centrado(fin, cx, y + 16.0, tam, Cara::Titulo, DEFEAT);
-    y += rh + 46.0;
+    y = draw::se_acabo(cx, y, w * 0.6, l.len(0.9));
     fuentes::centrado(tx(Texto::EnLaCalle), cx, y, 22.0, Cara::Cuerpo, TEXTO);
     y += 30.0;
 
     let hecho = p.progreso();
-    let barra = w * 0.5;
-    let x0 = cx - barra * 0.5;
-    draw_rectangle(x0, y, barra, 9.0, color_u8!(52, 34, 32, 255));
-    draw_rectangle(x0, y, barra * hecho, 9.0, color_u8!(206, 66, 74, 255));
-    draw_rectangle_lines(x0, y, barra, 9.0, 1.5, fade(TEXTO_TENUE, 0.9));
+    draw::recorrido_en_barra(cx, y, w * 0.5, hecho, 1);
+    y += 12.0;
     y += 26.0;
     let pct = (hecho * 100.0).round() as u32;
     let dicho = txf(Texto::LlegasteCamino, &[&pct]);

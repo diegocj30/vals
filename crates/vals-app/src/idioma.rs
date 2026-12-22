@@ -411,7 +411,6 @@ textos! {
     // --- La pista ---
     LaPista: "LA PISTA", "THE DANCE FLOOR";
     CuentaBailes: "{} / {} bailes", "{} / {} dances";
-    Bailado: "bailado", "danced";
     EnElSuelo: "en el suelo", "on the ground";
     Volando: "volando", "in the air";
     Bailar: "{}    bailar {}, {}", "{}    dance {}, {}";

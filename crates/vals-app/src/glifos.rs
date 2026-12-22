@@ -27,6 +27,7 @@ use macroquad::prelude::*;
 
 use crate::fuentes::{self, Cara};
 use crate::idioma::{Texto, tx};
+use crate::luz::{draw_circle, draw_circle_lines};
 use crate::paleta::{PAPEL, TINTA};
 use crate::protagonista::LAZO;
 

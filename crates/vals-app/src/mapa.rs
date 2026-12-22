@@ -13,79 +13,238 @@
 //! la perspectiva, los caminos y los monumentos solo existen aqui.
 
 use macroquad::prelude::*;
+use vals_core::boss::BAILES;
 use vals_core::nota::Nota;
 use vals_core::pista::{ENTRADA, MODISTA, Nodo, Pista};
+use vals_core::rng::Pcg32;
 use vals_core::{ARENA_H, ARENA_W};
 
-use crate::draw::{Layout, METER_FULL, TEXT_DIM, TITLE, fade, paspartu};
+use crate::carton;
+use crate::draw::{self, Layout, METER_FULL, TITLE, fade, paspartu};
+use crate::escenarios;
 use crate::fuentes::{self, Cara};
 use crate::glifos::{self, Trozo, txg, txt};
 use crate::idioma::{Texto, nombre, tx, txf};
 use crate::libro;
+use crate::luz::{self, draw_circle, draw_circle_lines, draw_ellipse, draw_ellipse_lines};
 use crate::modista;
-use crate::paleta::{self, LUZ, ORO, PAPEL, PARED, TARIMA, TINTA, TINTA_TENUE, VETA};
+use crate::paleta::{self, LUZ, ORO, PAPEL, PARED, TINTA, TINTA_TENUE};
 use crate::protagonista;
 use crate::skeleton;
+use crate::suelos;
 
-/// La tarima de la pista, un punto mas oscura que la del combate: aqui lo que
-/// tiene que resaltar son los monumentos y el camino.
-const SUELO: Color = color_u8!(42, 29, 28, 255);
 /// El foco que planta cada cosa en el suelo en vez de dejarla flotando.
-const FOCO: Color = color_u8!(255, 212, 148, 60);
+const FOCO: Color = color_u8!(255, 206, 136, 190);
 /// La madera de las tablas que cierran un baile.
 const TABLON: Color = color_u8!(150, 112, 78, 255);
 
 /// Altura en pantalla del fondo de la pista. Por encima queda la pared.
-const HORIZONTE: f32 = ARENA_H * 0.20;
+const HORIZONTE: f32 = ARENA_H * 0.205;
 /// Cuanto se estrecha la pista al fondo. Es lo unico que hace falta para que
 /// se lea como un suelo y no como una pared.
-const FONDO_ANCHO: f32 = 0.42;
+const FONDO_ANCHO: f32 = 0.70;
 /// Y cuanto encogen las figuras alli.
-const FONDO_ESCALA: f32 = 0.52;
-/// Lineas de la tarima, por eje.
-const TABLAS: usize = 9;
+const FONDO_ESCALA: f32 = 0.64;
 
 /// Lo que miden los monumentos respecto a sus propias unidades. Estan
 /// dibujados en numeros redondos —unos noventa de ancho— y esto los ajusta sin
 /// tocar ni uno. Mas grandes y los dos del nivel medio se pisan, aun con el
 /// aire que les da `sitio` en el core.
-const TAMANO: f32 = 1.5;
-/// Cada cuanto va una raya del camino, en unidades de pista.
-const PASO_RAYA: f32 = 9.0;
+const TAMANO: f32 = 1.42;
+/// Medio ancho del camino, en unidades de pista.
+const CAMINO: f32 = 13.0;
 
 /// Lleva un punto de la pista a la pantalla. Devuelve tambien cuanto encoge
 /// alli lo que se dibuje.
 fn suelo(l: &Layout, px: f32, py: f32) -> (Vec2, f32) {
     // 0 al fondo, 1 delante. La curva junta las lineas cerca del horizonte,
     // que es lo que da la sensacion de profundidad.
-    let t = (py / ARENA_H).clamp(0.0, 1.0).powf(1.35);
+    let t = (py / ARENA_H).clamp(0.0, 1.0).powf(1.08);
     let ancho = FONDO_ANCHO + (1.0 - FONDO_ANCHO) * t;
     let x = ARENA_W * 0.5 + (px - ARENA_W * 0.5) * ancho;
     let y = HORIZONTE + (ARENA_H - 24.0 - HORIZONTE) * t;
     (l.to_screen(x, y), FONDO_ESCALA + (1.0 - FONDO_ESCALA) * t)
 }
 
-/// La tarima: un trapecio con vetas.
-fn dibujar_tarima(l: &Layout) {
-    let esquina = |x: f32, y: f32| suelo(l, x, y).0;
-    let (fi, fd) = (esquina(0.0, 0.0), esquina(ARENA_W, 0.0));
-    let (ci, cd) = (esquina(0.0, ARENA_H), esquina(ARENA_W, ARENA_H));
-    draw_triangle(fi, fd, cd, SUELO);
-    draw_triangle(fi, cd, ci, SUELO);
-
-    // Vetas a lo ancho: se van juntando hacia el fondo solas, porque la
-    // perspectiva ya esta en `suelo`.
-    for i in 0..=TABLAS {
-        let y = ARENA_H * i as f32 / TABLAS as f32;
-        let (a, b) = (esquina(0.0, y), esquina(ARENA_W, y));
-        let cerca = i as f32 / TABLAS as f32;
-        draw_line(a.x, a.y, b.x, b.y, 1.0, fade(VETA, 0.35 + cerca * 0.5));
+/// La noche detras de la plaza: el cielo, la luna y, en el horizonte, las cinco
+/// ciudades de los cinco bailes en una sola tinta.
+fn ciudad(l: &Layout, t: f32) {
+    let o = l.to_screen(0.0, 0.0);
+    let w = l.len(ARENA_W);
+    luz::degradado(
+        o.x,
+        o.y,
+        w,
+        l.len(HORIZONTE + 4.0),
+        &[
+            (0.0, color_u8!(16, 14, 38, 255)),
+            (0.45, color_u8!(44, 34, 78, 255)),
+            (0.78, color_u8!(122, 68, 98, 255)),
+            (1.0, color_u8!(222, 134, 94, 255)),
+        ],
+    );
+    let mut rng = Pcg32::new(0x91_57A5);
+    for i in 0..46 {
+        let p = l.to_screen(rng.next_f32() * ARENA_W, rng.next_f32().powf(1.3) * 104.0);
+        let titila = 0.25 * (t * 0.03 + i as f32 * 1.7).sin();
+        let a = 0.45 + 0.3 * rng.next_f32() + titila;
+        draw_circle(p.x, p.y, l.len(0.6 + 0.8 * rng.next_f32()), fade(PAPEL, a));
     }
-    // Y a lo largo, que son las que apuntan al fondo.
-    for i in 0..=TABLAS {
-        let x = ARENA_W * i as f32 / TABLAS as f32;
-        let (a, b) = (esquina(x, 0.0), esquina(x, ARENA_H));
-        draw_line(a.x, a.y, b.x, b.y, 1.0, fade(VETA, 0.55));
+    let luna = l.to_screen(92.0, 62.0);
+    luz::halo(
+        luna,
+        l.len(120.0),
+        l.len(120.0),
+        color_u8!(190, 170, 236, 110),
+    );
+    draw_circle(luna.x, luna.y, l.len(23.0), color_u8!(246, 234, 206, 255));
+    draw_circle(
+        luna.x - l.len(7.0),
+        luna.y - l.len(4.0),
+        l.len(5.5),
+        color_u8!(222, 206, 190, 255),
+    );
+    draw_circle(
+        luna.x + l.len(7.0),
+        luna.y + l.len(8.0),
+        l.len(4.0),
+        color_u8!(222, 206, 190, 255),
+    );
+
+    let lejos = color_u8!(78, 40, 74, 255);
+    let caja = |x: f32, alto: f32, w: f32| {
+        let p = l.to_screen(x - w * 0.5, HORIZONTE - alto);
+        draw_rectangle(p.x, p.y, l.len(w), l.len(alto + 3.0), lejos);
+    };
+    let pico = |x: f32, base: f32, w: f32, alto: f32| {
+        draw_triangle(
+            l.to_screen(x - w * 0.5, HORIZONTE - base),
+            l.to_screen(x + w * 0.5, HORIZONTE - base),
+            l.to_screen(x, HORIZONTE - base - alto),
+            lejos,
+        );
+    };
+    let bola = |x: f32, alto: f32, r: f32| {
+        let p = l.to_screen(x, HORIZONTE - alto);
+        draw_circle(p.x, p.y, l.len(r), lejos);
+    };
+    // Los tejados de en medio, que son de todas y de ninguna.
+    let mut x = 0.0;
+    while x < ARENA_W {
+        let ancho = 14.0 + rng.next_f32() * 26.0;
+        caja(x + ancho * 0.5, 8.0 + rng.next_f32() * 16.0, ancho + 1.0);
+        x += ancho;
+    }
+    // Viena: la cupula y sus dos torres.
+    caja(70.0, 34.0, 44.0);
+    bola(70.0, 34.0, 15.0);
+    pico(70.0, 46.0, 5.0, 18.0);
+    for x in [40.0, 100.0] {
+        caja(x, 42.0, 8.0);
+        pico(x, 42.0, 10.0, 12.0);
+    }
+    // Buenos Aires: el Transbordador.
+    for x in [160.0, 212.0] {
+        caja(x, 52.0, 5.0);
+    }
+    let p = l.to_screen(152.0, HORIZONTE - 52.0);
+    draw_rectangle(p.x, p.y, l.len(68.0), l.len(5.0), lejos);
+    // Paris: la torre Eiffel, a rayas.
+    pico(320.0, 0.0, 34.0, 40.0);
+    pico(320.0, 22.0, 13.0, 56.0);
+    caja(320.0, 24.0, 18.0);
+    // Chicago: tres rascacielos escalonados.
+    for (x, alto) in [(424.0, 52.0), (450.0, 70.0), (478.0, 44.0)] {
+        caja(x, alto * 0.7, 22.0);
+        caja(x, alto, 13.0);
+        pico(x, alto, 5.0, 12.0);
+    }
+    // Sevilla: la Giralda.
+    caja(572.0, 56.0, 15.0);
+    caja(572.0, 68.0, 10.0);
+    caja(572.0, 76.0, 6.0);
+    bola(572.0, 78.0, 3.5);
+
+    // Ventanitas, y el aire de la noche que lo manda todo para atras.
+    for _ in 0..60 {
+        let p = l.to_screen(
+            rng.next_f32() * ARENA_W,
+            HORIZONTE - 2.0 - rng.next_f32() * 14.0,
+        );
+        draw_rectangle(p.x, p.y, l.len(1.6), l.len(2.2), fade(LUZ, 0.75));
+    }
+    let y = l.to_screen(0.0, HORIZONTE - 46.0).y;
+    let aire = color_u8!(236, 140, 96, 255);
+    luz::degradado(
+        o.x,
+        y,
+        w,
+        l.len(48.0),
+        &[(0.0, fade(aire, 0.0)), (1.0, fade(aire, 0.42))],
+    );
+    luz::salpicar(
+        o.x,
+        o.y,
+        w,
+        l.len(HORIZONTE),
+        fade(TINTA, 0.42),
+        fade(TINTA, 0.10),
+    );
+}
+
+/// La plaza: la espiga del suelo del vals, el seto del fondo y una guirnalda
+/// de bombillas de lado a lado.
+fn plaza(l: &Layout, t: f32) {
+    suelos::dibujar(l, 0, HORIZONTE, t, 0.5);
+    // La claridad de la fiesta en el centro, donde estan los bailes.
+    let c = l.to_screen(ARENA_W * 0.5, ARENA_H * 0.55);
+    luz::halo(c, l.len(330.0), l.len(300.0), color_u8!(255, 176, 112, 96));
+    let mut rng = Pcg32::new(0x5E70);
+    let mut x = -6.0;
+    while x < ARENA_W + 10.0 {
+        let r = 9.0 + rng.next_f32() * 7.0;
+        let p = l.to_screen(x, HORIZONTE + 3.0);
+        draw_circle(p.x, p.y, l.len(r), color_u8!(24, 30, 36, 255));
+        draw_circle(
+            p.x - l.len(1.5),
+            p.y - l.len(2.0),
+            l.len(r * 0.72),
+            color_u8!(36, 48, 46, 255),
+        );
+        x += r * 1.15;
+    }
+    let p = l.to_screen(0.0, HORIZONTE + 4.0);
+    draw_rectangle(
+        p.x,
+        p.y,
+        l.len(ARENA_W),
+        l.len(9.0),
+        color_u8!(24, 30, 36, 255),
+    );
+    luz::degradado(
+        p.x,
+        p.y + l.len(9.0),
+        l.len(ARENA_W),
+        l.len(26.0),
+        &[(0.0, fade(TINTA, 0.5)), (1.0, fade(TINTA, 0.0))],
+    );
+    // La guirnalda: tres combas, y las bombillas laten por turnos.
+    let comba = |x: f32| {
+        let f = (x / ARENA_W * 3.0).fract();
+        HORIZONTE - 62.0 + 26.0 * 4.0 * f * (1.0 - f)
+    };
+    let n = 48;
+    for i in 0..n {
+        let (a, b) = (
+            ARENA_W * i as f32 / n as f32,
+            ARENA_W * (i + 1) as f32 / n as f32,
+        );
+        let (p, q) = (l.to_screen(a, comba(a)), l.to_screen(b, comba(b - 0.01)));
+        draw_line(p.x, p.y, q.x, q.y, l.len(1.1), TINTA);
+        if i % 2 == 1 {
+            let brillo = 0.75 + 0.25 * (t * 0.07 + i as f32).sin();
+            escenarios::bombilla(l, a, comba(a) + 3.0, 2.3, LUZ, brillo);
+        }
     }
 }
 
@@ -121,14 +280,14 @@ pub fn tramos(nodos: &[Nodo]) -> Vec<(usize, usize)> {
     v
 }
 
-/// Un tramo de camino a trazos, pintado sobre la tarima.
+/// Un tramo de camino: una vereda de piedra clara con sus losas y su bordillo.
 ///
 /// Va en curva y no recto: un camino de mapa serpentea, y ademas asi dos
 /// tramos que salen del mismo sitio se abren en vez de montarse. La curva se
 /// tuerce siempre **hacia fuera** del centro de la pista, que es lo que dibuja
 /// el rombo en vez de una pajarita.
 ///
-/// Las rayas se cortan en coordenadas de pista y se llevan despues al suelo,
+/// Las losas se cortan en coordenadas de pista y se llevan despues al suelo,
 /// asi que se acortan y adelgazan al fondo solas, con la misma perspectiva que
 /// todo lo demas.
 fn sendero(l: &Layout, a: Vec2, b: Vec2, abierto: bool) {
@@ -141,21 +300,47 @@ fn sendero(l: &Layout, a: Vec2, b: Vec2, abierto: bool) {
     let fuera = (a.x + b.x) * 0.5 - ARENA_W * 0.5;
     let lado = if normal.x * fuera >= 0.0 { 1.0 } else { -1.0 };
     let control = (a + b) * 0.5 + normal * largo * 0.16 * lado;
-    let punto = |f: f32| {
+    // El borde del camino a los dos lados del punto `f`, con medio ancho `m`.
+    let borde = |f: f32, m: f32| {
         let q = a.lerp(control, f).lerp(control.lerp(b, f), f);
-        suelo(l, q.x, q.y)
+        let sigue = (control - a)
+            .lerp(b - control, f)
+            .normalize_or_zero()
+            .perp()
+            * m;
+        (
+            suelo(l, q.x - sigue.x, q.y - sigue.y).0,
+            suelo(l, q.x + sigue.x, q.y + sigue.y).0,
+        )
     };
-
     // Un camino que lleva a un baile cerrado se ve, pero apagado: se sabe que
     // esta ahi y que todavia no toca.
-    let relleno = if abierto { PAPEL } else { TINTA_TENUE };
-    let n = ((largo / PASO_RAYA) as usize).max(2);
-    for i in (0..n).step_by(2) {
-        let (p0, e) = punto(i as f32 / n as f32);
-        let (p1, _) = punto((i + 1) as f32 / n as f32);
-        let g = l.len(3.0) * e;
-        draw_line(p0.x, p0.y, p1.x, p1.y, g + 3.0, TINTA);
-        draw_line(p0.x, p0.y, p1.x, p1.y, g, relleno);
+    let (losa, canto) = if abierto {
+        (color_u8!(206, 170, 126, 255), color_u8!(244, 218, 172, 255))
+    } else {
+        (color_u8!(74, 58, 70, 255), color_u8!(98, 80, 90, 255))
+    };
+    let n = ((largo / 11.0) as usize).max(3);
+    let f = |i: usize| i as f32 / n as f32;
+    for (m, c) in [
+        (CAMINO + 3.2, TINTA),
+        (CAMINO + 1.4, canto),
+        (CAMINO - 0.6, losa),
+    ] {
+        for i in 0..n {
+            let ((p, q), (r, s)) = (borde(f(i), m), borde(f(i + 1), m));
+            // Una losa si y otra no, un pelo mas oscura.
+            let c = if c == losa && i % 2 == 1 {
+                luz::mezcla(c, TINTA, 0.14)
+            } else {
+                c
+            };
+            luz::cuad([p, q, s, r], [c; 4]);
+        }
+    }
+    for i in 1..n {
+        let (p, q) = borde(f(i), CAMINO - 0.6);
+        draw_line(p.x, p.y, q.x, q.y, 1.0, fade(TINTA, 0.35));
     }
 }
 
@@ -202,7 +387,14 @@ impl Lapiz {
         let a = self.p(x, y);
         let (w, h, g) = (w * self.k, h * self.k, self.g);
         draw_rectangle(a.x - g, a.y - g, w + g * 2.0, h + g * 2.0, TINTA);
-        draw_rectangle(a.x, a.y, w, h, self.c(c));
+        // Con volumen: la luz de la plaza le da por arriba.
+        let c = self.c(c);
+        if h > 12.0 {
+            let (alto, bajo) = (luz::mezcla(c, WHITE, 0.12), luz::mezcla(c, TINTA, 0.26));
+            luz::degradado(a.x, a.y, w, h, &[(0.0, alto), (0.4, c), (1.0, bajo)]);
+        } else {
+            draw_rectangle(a.x, a.y, w, h, c);
+        }
     }
 
     fn disco(&self, x: f32, y: f32, r: f32, c: Color) {
@@ -306,14 +498,24 @@ fn dibujar_atrezo(l: &Layout, x: f32, y: f32, que: Atrezo, t: f32) {
     let (s, escala) = suelo(l, x, y);
     let k = l.len(TAMANO) * escala;
     // La sombra, que es lo que lo planta en el suelo.
-    draw_ellipse(s.x, s.y, 16.0 * k, 4.5 * k, 0.0, fade(TINTA, 0.35));
+    luz::halo(s, 26.0 * k, 8.0 * k, fade(TINTA, 0.9));
     let lp = Lapiz::new(s, k, false);
     match que {
         Atrezo::Farola => {
             // La luz primero, para que el farol quede encima de su halo.
             let farol = lp.p(0.0, -72.0);
             let pulso = 0.8 + 0.2 * (t * 0.04 + x).sin();
-            draw_circle(farol.x, farol.y, 20.0 * k, fade(LUZ, 0.10 * pulso));
+            let ancho = 30.0 * k;
+            luz::haz(
+                farol,
+                s,
+                3.0 * k,
+                ancho,
+                fade(LUZ, 0.24 * pulso),
+                (1.0, 0.3),
+            );
+            luz::halo(s, 56.0 * k, 17.0 * k, fade(LUZ, 0.62 * pulso));
+            luz::halo(farol, 40.0 * k, 40.0 * k, fade(LUZ, 0.62 * pulso));
             lp.caja(-4.0, -4.0, 8.0, 4.0, HIERRO);
             lp.caja(-1.5, -64.0, 3.0, 60.0, HIERRO);
             lp.caja(-7.0, -67.0, 14.0, 3.0, HIERRO);
@@ -662,7 +864,7 @@ fn tienda(l: &Layout, t: f32, cerca: bool) {
     } else {
         0.45
     };
-    draw_ellipse(s.x, s.y, 46.0 * k, 12.0 * k, 0.0, fade(FOCO, foco));
+    luz::halo(s, 78.0 * k, 24.0 * k, fade(FOCO, foco));
     let lp = Lapiz::new(s, k, false);
     let verde = color_u8!(30, 54, 46, 255);
     let carmin = color_u8!(176, 44, 58, 255);
@@ -694,15 +896,21 @@ fn tienda(l: &Layout, t: f32, cerca: bool) {
     modista::ficha(lp.p(44.0, -36.0), 6.0 * k, t * 0.04);
 
     // La placa, como la de un baile.
-    placa(s, tx(Texto::PlacaModista), false);
+    placa(l, s, tx(Texto::PlacaModista), false);
+}
+
+/// Lo que miden los rotulos del mapa. Van con la lamina pero con un minimo: en
+/// un movil en vertical, a su tamano de siempre, se pisaban unos a otros.
+fn letra_del_mapa(l: &Layout) -> f32 {
+    l.scale().clamp(0.62, 1.35)
 }
 
 /// La placa de papel con un nombre debajo de un sitio del mapa. Devuelve su
 /// rectangulo, que es donde se cuelga lo demas.
-fn placa(s: Vec2, nombre: &str, cerrado: bool) -> Rect {
+fn placa(l: &Layout, s: Vec2, nombre: &str, cerrado: bool) -> Rect {
     // Va en Barlow y no en Poiret: la Poiret es de trazo tan fino que a este
     // tamano, en tinta sobre papel, se quedaba en gris.
-    let tam = 16.0;
+    let tam = 16.0 * letra_del_mapa(l);
     let m = fuentes::medir(nombre, tam, Cara::Cuerpo);
     let (w, h) = (m.width + 14.0, tam + 6.0);
     let (x, y) = (s.x - w * 0.5, s.y + 6.0);
@@ -746,7 +954,17 @@ fn dibujar_nodo(
     } else {
         0.5
     };
-    draw_ellipse(s.x, s.y, 50.0 * k, 13.0 * k, 0.0, fade(FOCO, foco));
+    luz::halo(s, 84.0 * k, 26.0 * k, fade(FOCO, foco));
+    if abierto {
+        // El resplandor de la sala, que se sale por el tejado.
+        let c = s - vec2(0.0, 30.0 * k);
+        luz::halo(
+            c,
+            80.0 * k,
+            72.0 * k,
+            fade(paleta::del_baile(nodo.jefe).0, 0.42),
+        );
+    }
 
     // Un baile cerrado no se mueve: ni aspas ni bombillas. Parado es otra
     // forma de decir que ahi no pasa nada todavia.
@@ -774,46 +992,33 @@ fn dibujar_nodo(
     // lee igual sobre la tarima oscura que sobre cualquier monumento. Un baile
     // cerrado no dice lo dificil que es —eso se descubre bailandolo—, solo que
     // esta cerrado.
-    let Rect { x, y, w, h } = placa(s, nombre(&nodo.nombre), cerrado);
+    let Rect { x, y, w, h } = placa(l, s, nombre(&nodo.nombre), cerrado);
     modo(vec2(x - 13.0, y + h * 0.5), nodo.suelo, cerrado);
 
+    // Bailado: su mejor nota estampada en la esquina de la placa, que es lo que
+    // dice desde lejos a que baile volver a por mas. Sin nota, la escarapela.
     if nodo.vencido {
-        escarapela(vec2(x + w, y + h * 0.5), 9.0, tinta);
-        fuentes::centrado(
-            tx(Texto::Bailado),
-            s.x,
-            y + h + 16.0,
-            14.0,
-            Cara::Cuerpo,
-            fade(LUZ, 0.85),
-        );
-        // Y su mejor nota, estampada al lado: lo que dice desde lejos a que
-        // baile volver a por mas. Debajo de la placa y no a su lado, que ahi
-        // la tapaba el monumento de delante.
-        if let Some(n) = nota {
-            let ancho = fuentes::medir(tx(Texto::Bailado), 14.0, Cara::Cuerpo).width;
-            libro::sello(
-                vec2(s.x + ancho * 0.5 + 16.0, y + h + 11.0),
-                12.0,
-                n,
-                true,
-                1.0,
-            );
+        let u = letra_del_mapa(l);
+        let c = vec2(x + w + 11.0 * u, y + h * 0.5);
+        match nota {
+            Some(n) => libro::sello(c, 13.0 * u, n, true, 1.0),
+            None => escarapela(c, 9.0 * u, tinta),
         }
     }
 
     // Las fichas de su paseo, si ya se anduvo: llenas las tuyas y huecas las
     // que quedan en la calle. Es lo que dice, sin acercarse, a donde volver.
     if let Some((tuyas, total)) = fichas {
-        let paso = 15.0;
+        let u = letra_del_mapa(l);
+        let paso = 15.0 * u;
         let x0 = s.x - paso * (total as f32 - 1.0) * 0.5;
-        let fy = y + h + if nodo.vencido { 30.0 } else { 16.0 };
+        let fy = y + h + 11.0 * u;
         for i in 0..total {
             let c = vec2(x0 + paso * i as f32, fy);
             if i < tuyas {
-                modista::ficha(c, 5.5, 0.0);
+                modista::ficha(c, 5.5 * u, 0.0);
             } else {
-                draw_circle_lines(c.x, c.y, 5.5, 1.5, fade(ORO, 0.6));
+                draw_circle_lines(c.x, c.y, 5.5 * u, 1.5, fade(ORO, 0.6));
             }
         }
     }
@@ -837,13 +1042,17 @@ fn dibujar_bailarina(p: &Pista, alpha: f32, t: f32, l: &Layout) {
     let pie = pose.joints.iter().map(|j| j.y).fold(f32::MIN, f32::max);
     let centro = s - vec2(0.0, pie * ls.scale());
 
-    draw_ellipse(
-        s.x,
-        s.y,
-        l.len(26.0) * escala,
-        l.len(7.0) * escala,
-        0.0,
-        fade(FOCO, 0.55),
+    luz::halo(
+        s,
+        l.len(46.0) * escala,
+        l.len(15.0) * escala,
+        fade(FOCO, 0.75),
+    );
+    luz::halo(
+        s,
+        l.len(22.0) * escala,
+        l.len(6.0) * escala,
+        fade(TINTA, 0.9),
     );
     let gesto = protagonista::Gesto::de(&figura, t);
     protagonista::dibujar(&pose, &gesto, centro, &ls, 1.0, false);
@@ -873,10 +1082,10 @@ pub fn pista(
 ) {
     clear_background(PAPEL);
     let o = l.to_screen(0.0, 0.0);
-    draw_rectangle(o.x, o.y, l.len(ARENA_W), l.len(ARENA_H), TARIMA);
-    dibujar_tarima(l);
-
     let t = p.tick as f32 + alpha;
+    ciudad(l, t);
+    plaza(l, t);
+
     let pos = |n: &Nodo| vec2(n.pos.x, n.pos.y);
 
     // Los caminos van antes que nada: pasan por debajo de los monumentos y de
@@ -942,18 +1151,26 @@ pub fn pista(
 
     // --- Cartel de arriba y ayuda de abajo ---
     let cx = l.to_screen(ARENA_W * 0.5, 0.0).x;
-    fuentes::centrado(
+    let u = letra_del_mapa(l);
+    carton::gordo(
         tx(Texto::LaPista),
         cx,
-        o.y + 44.0,
-        40.0,
-        Cara::Titulo,
-        fade(TITLE, 0.9),
+        o.y + 44.0 * u,
+        40.0 * u,
+        0.9 * u,
+        TITLE,
     );
 
     let hechos = p.nodos.iter().filter(|n| n.vencido).count();
     let cuenta = txf(Texto::CuentaBailes, &[&hechos, &p.nodos.len()]);
-    fuentes::centrado(&cuenta, cx, o.y + 66.0, 15.0, Cara::Cuerpo, TEXT_DIM);
+    fuentes::centrado(
+        &cuenta,
+        cx,
+        o.y + 66.0 * u,
+        15.0 * u,
+        Cara::Cuerpo,
+        fade(PAPEL, 0.85),
+    );
 
     // El bolsillo, arriba a la derecha: la ficha dando vueltas y cuantas hay.
     let b = l.to_screen(ARENA_W - 30.0, 0.0);
@@ -962,6 +1179,19 @@ pub fn pista(
     modista::ficha(vec2(b.x - ancho - 16.0, o.y + 36.0), 10.0, t * 0.05);
     fuentes::derecha(&n, b.x, o.y + 44.0, 22.0, Cara::Cuerpo, METER_FULL);
 
+    // El pie, sobre una sombra para que se lea encima del suelo.
+    let a = l.to_screen(0.0, ARENA_H - 70.0);
+    luz::degradado(
+        a.x,
+        a.y,
+        l.len(ARENA_W),
+        l.len(70.0),
+        &[
+            (0.0, fade(TINTA, 0.0)),
+            (0.6, fade(TINTA, 0.75)),
+            (1.0, fade(TINTA, 0.9)),
+        ],
+    );
     let pie_y = l.to_screen(0.0, ARENA_H).y - 16.0;
     let [ok, dash, mover, atras] = teclas;
     let aviso = match p.nodo_cerca() {
@@ -992,12 +1222,22 @@ pub fn pista(
         let pulso = 0.7 + 0.3 * (t * 0.12).sin();
         fade(METER_FULL, pulso)
     } else {
-        TEXT_DIM
+        fade(PAPEL, 0.8)
     };
     let ancho = l.len(ARENA_W) - 40.0;
     glifos::encajado(&aviso, cx, pie_y, 19.0, ancho, color);
 
+    luz::vineta(o.x, o.y, l.len(ARENA_W), l.len(ARENA_H), TINTA, 0.35);
     paspartu(l);
+    // A los lados, los carteles de la noche; y el de la izquierda, el del baile
+    // que se tiene delante.
+    let cual = (t / 480.0) as usize;
+    let delante = p
+        .nodo_cerca()
+        .filter(|&i| p.abierto(i))
+        .map(|i| p.nodos[i].jefe);
+    let izquierda = delante.unwrap_or(cual % BAILES);
+    draw::carteles_de_la_pared(l, izquierda, (izquierda + 2) % BAILES, t / 60.0);
 }
 
 #[cfg(test)]

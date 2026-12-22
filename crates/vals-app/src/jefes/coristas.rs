@@ -36,6 +36,7 @@ use vals_core::rng::Pcg32;
 
 use super::{Escena, bote, suave, tramo};
 use crate::draw::fade;
+use crate::luz::draw_ellipse;
 use crate::paleta::TINTA;
 use crate::skeleton::trazo;
 

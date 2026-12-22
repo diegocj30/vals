@@ -26,6 +26,7 @@ use macroquad::prelude::*;
 use super::{Escena, bote, suave, tramo};
 use crate::bailarines;
 use crate::draw::fade;
+use crate::luz::{draw_circle, draw_ellipse, draw_ellipse_lines};
 use crate::paleta::{ORO, TINTA};
 
 /// El compas del charleston: 100 negras en 4/4, 36 ticks por tiempo.

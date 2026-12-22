@@ -17,10 +17,13 @@
 
 use macroquad::prelude::*;
 
+use crate::carton;
 use crate::draw::Layout;
 use crate::fuentes::{self, Cara};
 use crate::idioma::{Texto, tx};
 use crate::jefes::tramo;
+use crate::luz::{self, mezcla};
+use crate::paleta::{self, ORO, TINTA};
 
 // Todo esto va en **segundos de reloj**, no en ticks. Es presentacion: tiene
 // que durar lo mismo a 60 que a 144 Hz, y sobre todo tiene que seguir corriendo
@@ -49,18 +52,14 @@ const SALE: f32 = 0.5;
 /// llega demasiado pronto si vienes de aporrear el mando.
 const GRACIA: f32 = 0.7;
 
-const VELO: Color = color_u8!(6, 6, 12, 235);
-const TITULO: Color = color_u8!(212, 242, 255, 255);
-const SUBRAYA: Color = color_u8!(255, 145, 210, 255);
-const TEXTO: Color = color_u8!(150, 210, 235, 255);
-const TENUE: Color = color_u8!(95, 125, 150, 255);
+const VELO: Color = color_u8!(16, 9, 14, 255);
+const TEXTO: Color = color_u8!(246, 234, 206, 255);
+const TENUE: Color = color_u8!(190, 170, 140, 255);
 
-/// El terciopelo del telon, su pliegue y el galon dorado del borde.
-const TELON: Color = color_u8!(74, 24, 30, 255);
-const TELON_PLIEGUE: Color = color_u8!(48, 14, 20, 190);
-const TELON_ORO: Color = color_u8!(198, 158, 84, 220);
-/// Rayas por mitad. Cuatro bastan para que la tela no sea un rectangulo.
-const PLIEGUES: usize = 5;
+/// El terciopelo del telon y el galon dorado del borde.
+const TELON: Color = color_u8!(122, 28, 38, 255);
+/// Pliegues por mitad.
+const PLIEGUES: usize = 7;
 
 /// Como se llama cada figura en el programa.
 const ORDINALES: [Texto; 4] = [
@@ -79,7 +78,7 @@ pub(crate) fn ordinal(numero: usize) -> String {
 
 /// La letra de la cartela de cambio de figura, en unidades de la lamina: el
 /// nombre de la figura y su ordinal.
-const LETRA_FIGURA: f32 = 38.0;
+const LETRA_FIGURA: f32 = 46.0;
 const LETRA_ORDEN: f32 = 15.0;
 
 /// Rasteriza de antemano la letra de las cartelas de cambio de figura de un
@@ -114,6 +113,8 @@ pub struct Cartela {
     para: bool,
     /// Si es la de cambio de figura, que se dibuja aparte.
     cambio: bool,
+    /// La tinta del baile que anuncia.
+    tinta: Color,
 }
 
 impl Cartela {
@@ -129,6 +130,7 @@ impl Cartela {
             total: ENTRADA,
             para: true,
             cambio: false,
+            tinta: paleta::del_baile(1).0,
         }
     }
 
@@ -148,6 +150,7 @@ impl Cartela {
             total: FIGURA,
             para: false,
             cambio: true,
+            tinta: paleta::del_baile(1).0,
         }
     }
 
@@ -165,6 +168,14 @@ impl Cartela {
     pub fn con_lema(self, lema: &str) -> Self {
         Self {
             lema: lema.to_owned(),
+            ..self
+        }
+    }
+
+    /// La misma, en la tinta de un baile.
+    pub fn en_tinta(self, baile: usize) -> Self {
+        Self {
+            tinta: paleta::del_baile(baile).0,
             ..self
         }
     }
@@ -187,6 +198,7 @@ impl Cartela {
             total: GRITO,
             para: false,
             cambio: false,
+            tinta: paleta::del_baile(1).0,
         }
     }
 
@@ -242,73 +254,71 @@ impl Cartela {
         let o = l.to_screen(0.0, 0.0);
         let (w, h) = (l.len(tam.x), l.len(tam.y));
         let cx = o.x + w * 0.5;
+        let puesta = self.total - self.restante;
 
-        if self.para {
-            draw_rectangle(o.x, o.y, w, h, fade(VELO, a));
+        if !self.para {
+            // Un grito: solo la letra, que llega grande y se clava.
+            let golpe = 1.0 + 0.5 * (1.0 - tramo(puesta, 0.0, 0.14)).powi(2);
+            let tam = carton::a_medida(&self.baile, l.len(92.0), w * 0.86, Cara::Titulo);
+            // La letra se pide siempre al mismo tamano, que cada uno que se
+            // pide es una letra nueva en el atlas: lo que llega de lejos es la
+            // luz de detras.
+            let c = vec2(cx, o.y + h * 0.30);
+            carton::gloria(c, l.len(260.0) * golpe, self.tinta, puesta * 0.5, a);
+            carton::rotulo(&self.baile, cx, c.y + tam * 0.34, tam, self.tinta, a);
+            return;
         }
 
-        // Lo que se abre desde el centro segun entra: es lo que hace que la
-        // cartela se *presente* en vez de aparecer.
-        let apertura = ((self.total - self.restante) / ENTRA).min(1.0);
-        let mut y = o.y + h * (if self.para { 0.32 } else { 0.24 });
+        // El velo deja ver el sitio, y sobre todo a quien espera arriba.
+        luz::degradado(
+            o.x,
+            o.y,
+            w,
+            h,
+            &[
+                (0.0, fade(VELO, 0.30 * a)),
+                (0.35, fade(VELO, 0.72 * a)),
+                (1.0, fade(VELO, 0.86 * a)),
+            ],
+        );
 
-        // La orla. Solo la de entrada; la de figura lleva la suya, aparte.
-        if self.para {
-            let (mw, mh) = (w * 0.36 * apertura, h * 0.115);
-            let cy = y + mh * 0.45;
-            for (d, grosor, alfa) in [(0.0, 2.5, 0.95), (7.0, 1.0, 0.5)] {
-                draw_rectangle_lines(
-                    cx - mw - d,
-                    cy - mh - d,
-                    (mw + d) * 2.0,
-                    (mh + d) * 2.0,
-                    grosor,
-                    fade(SUBRAYA, a * alfa),
-                );
-            }
+        // El carton se abre desde el centro y se cierra igual: es lo que hace
+        // que la cartela se *presente* en vez de aparecer.
+        let abre = crate::jefes::suave(a);
+        let u = l.scale();
+        let c = vec2(cx, o.y + h * 0.52);
+        let medio = vec2(l.len(268.0) * abre, l.len(136.0));
+        if medio.x < l.len(20.0) {
+            return;
         }
-
-        if !self.baile.is_empty() {
-            fuentes::centrado(&self.baile, cx, y, 58.0, Cara::Titulo, fade(TITULO, a));
-            y += 26.0;
+        let corte = carton::carton(c, medio, self.tinta, 0.47, puesta * 0.10, u);
+        let letra = tramo(abre, 0.75, 1.0);
+        if letra <= 0.0 {
+            return;
         }
+        let hueco = medio.x * 2.0 - l.len(44.0);
 
-        let media = w * 0.30 * apertura;
-        draw_line(cx - media, y, cx + media, y, 1.5, fade(SUBRAYA, a * 0.9));
-        y += 34.0;
+        let nombre = self.baile.to_uppercase();
+        let tam = carton::a_medida(&nombre, l.len(86.0), hueco, Cara::Titulo);
+        let y = (c.y - medio.y + corte) * 0.5 + tam * 0.35;
+        carton::rotulo(&nombre, cx, y, tam, mezcla(self.tinta, TINTA, 0.30), letra);
 
-        if !self.figura.is_empty() {
-            let tam = if self.para { 26.0 } else { 34.0 };
-            let cara = if self.para {
-                Cara::Cuerpo
-            } else {
-                Cara::Titulo
-            };
-            // "FIGURA PRIMERA" antes del nombre: un programa de mano numera los
-            // numeros, y eso es lo que dice que esto es un espectaculo y no una
-            // pantalla de carga.
-            if !self.orden.is_empty() {
-                fuentes::centrado(&self.orden, cx, y, 15.0, Cara::Cuerpo, fade(TENUE, a));
-                y += 24.0;
-            }
-            fuentes::centrado(&self.figura, cx, y, tam, cara, fade(TEXTO, a));
-            y += 32.0;
-        }
-
-        if !self.pieza.is_empty() {
-            fuentes::centrado(&self.pieza, cx, y, 16.0, Cara::Cuerpo, fade(TENUE, a));
-            y += 46.0;
-        }
+        // "FIGURA PRIMERA" antes del nombre: un programa de mano numera los
+        // numeros, y eso es lo que dice que esto es un espectaculo y no una
+        // pantalla de carga.
+        let linea = |s: &str, dy: f32, tam: f32, c: Color| {
+            let tam = carton::a_medida(s, l.len(tam).max(9.0), hueco, Cara::Cuerpo);
+            fuentes::centrado(s, cx, corte + l.len(dy), tam, Cara::Cuerpo, fade(c, letra));
+        };
+        linea(&self.orden, 27.0, 15.0, ORO);
+        linea(&self.figura, 60.0, 30.0, TEXTO);
+        carton::filete(cx, corte + l.len(78.0), l.len(150.0), u, letra * 0.8);
+        linea(&self.pieza, 104.0, 17.0, TENUE);
 
         if !self.lema.is_empty() {
-            fuentes::centrado(
-                &self.lema,
-                cx,
-                y,
-                17.0,
-                Cara::Cuerpo,
-                fade(SUBRAYA, a * 0.85),
-            );
+            let tam = carton::a_medida(&self.lema, l.len(19.0).max(10.0), w * 0.92, Cara::Cuerpo);
+            let y = c.y + medio.y + l.len(50.0);
+            fuentes::centrado(&self.lema, cx, y, tam, Cara::Cuerpo, fade(TEXTO, letra));
         }
     }
 
@@ -326,54 +336,28 @@ impl Cartela {
         let velo = a * (1.0 - tramo(puesta, VELO_FIGURA.0, VELO_FIGURA.1));
         let apertura = (puesta / ENTRA).min(1.0);
 
-        let tam_figura = l.len(LETRA_FIGURA);
-        let ancho = fuentes::medir(&self.figura, tam_figura, Cara::Titulo).width;
-        let (mw, mh) = (
-            (w * 0.36).max(ancho * 0.5 + l.len(26.0)) * apertura,
-            l.len(50.0),
+        // Una franja de lado a lado, que se deshace arriba y abajo.
+        let nada = fade(VELO, 0.0);
+        let medio = fade(VELO, velo * 0.80);
+        luz::degradado(
+            o.x,
+            cy - l.len(110.0),
+            w,
+            l.len(220.0),
+            &[(0.0, nada), (0.32, medio), (0.68, medio), (1.0, nada)],
         );
-        draw_rectangle(o.x, o.y, w, h, fade(VELO, velo * 0.3));
-        draw_rectangle(
-            cx - mw,
-            cy - mh,
-            mw * 2.0,
-            mh * 2.0,
-            fade(VELO, velo * 0.55),
-        );
-        for (d, grosor, alfa) in [(0.0, 2.5, 0.95), (l.len(7.0), 1.0, 0.5)] {
-            draw_rectangle_lines(
-                cx - mw - d,
-                cy - mh - d,
-                (mw + d) * 2.0,
-                (mh + d) * 2.0,
-                grosor,
-                fade(SUBRAYA, a * alfa),
-            );
+        let u = l.scale();
+        let mw = w * 0.42 * apertura;
+        for s in [-1.0, 1.0] {
+            carton::filete(cx, cy + s * l.len(50.0), mw, u, a);
         }
-
-        let y = cy - l.len(18.0);
         if !self.orden.is_empty() {
             let letra = l.len(LETRA_ORDEN);
-            fuentes::centrado(&self.orden, cx, y, letra, Cara::Cuerpo, fade(TENUE, a));
+            let y = cy - l.len(24.0);
+            fuentes::centrado(&self.orden, cx, y, letra, Cara::Cuerpo, fade(ORO, a));
         }
-        let media = mw * 0.6;
-        let raya = y + l.len(9.0);
-        draw_line(
-            cx - media,
-            raya,
-            cx + media,
-            raya,
-            1.5,
-            fade(SUBRAYA, a * 0.9),
-        );
-        fuentes::centrado(
-            &self.figura,
-            cx,
-            cy + l.len(30.0),
-            tam_figura,
-            Cara::Titulo,
-            fade(TEXTO, a),
-        );
+        let y = cy + l.len(26.0);
+        carton::rotulo(&self.figura, cx, y, l.len(LETRA_FIGURA), self.tinta, a);
     }
 }
 
@@ -435,24 +419,31 @@ pub fn telon(k: f32) {
     let (w, h) = (screen_width(), screen_height());
     let media = w * 0.5 * k;
 
-    for (x0, sentido) in [(0.0, 1.0), (w - media, -1.0)] {
-        draw_rectangle(x0, 0.0, media, h, TELON);
-        // Los pliegues: unas rayas verticales bastan para que la tela deje
-        // de ser un rectangulo. Se separan hacia el centro del escenario,
-        // que es donde cae la luz.
-        for i in 1..PLIEGUES {
-            let f = i as f32 / PLIEGUES as f32;
-            let x = if sentido > 0.0 {
-                media * f
-            } else {
-                w - media * f
-            };
-            let g = 1.0 + f * 2.5;
-            draw_line(x, 0.0, x, h, g, TELON_PLIEGUE);
+    let (oscuro, claro) = (mezcla(TELON, TINTA, 0.66), mezcla(TELON, WHITE, 0.12));
+    for (orilla, centro) in [(0.0, media), (w, w - media)] {
+        // Cada pliegue va de sombra a luz y vuelta: es lo que lo hace caer. Se
+        // aprietan hacia el centro, que es de donde se tira de la tela.
+        let en = |f: f32| orilla + (centro - orilla) * f;
+        for i in 0..PLIEGUES {
+            let f = |k: f32| (i as f32 + k) / PLIEGUES as f32;
+            for (a, b, ca, cb) in [
+                (0.0, 0.45, oscuro, TELON),
+                (0.45, 0.62, TELON, claro),
+                (0.62, 1.0, claro, oscuro),
+            ] {
+                let (xa, xb) = (en(f(a)), en(f(b)));
+                let bajo = |c: Color| mezcla(c, TINTA, 0.55);
+                luz::cuad(
+                    [vec2(xa, 0.0), vec2(xb, 0.0), vec2(xb, h), vec2(xa, h)],
+                    [ca, cb, bajo(cb), bajo(ca)],
+                );
+            }
         }
         // Y el borde interior, dorado, que es lo que dice "teatro".
-        let borde = if sentido > 0.0 { media } else { w - media };
-        draw_line(borde, 0.0, borde, h, 3.0, TELON_ORO);
+        let dentro = (centro - orilla).signum();
+        let g = (h * 0.008).max(3.0);
+        draw_rectangle(centro - if dentro > 0.0 { g } else { 0.0 }, 0.0, g, h, ORO);
+        draw_line(centro, 0.0, centro, h, 2.0, TINTA);
     }
 }
 

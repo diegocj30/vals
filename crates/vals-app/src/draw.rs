@@ -11,11 +11,14 @@ use crate::acciones::{Accion, Nombres};
 use crate::bailarines;
 use crate::bullet_renderer::BulletRenderer;
 use crate::cartela;
+use crate::carton;
 use crate::fuentes::{self, Cara};
 use crate::glifos::{self, Boton, Trozo, txg};
 use crate::idioma::{Texto, nombre, tx, txf};
 use crate::jefes;
 use crate::libro;
+use crate::luz;
+use crate::luz::{draw_circle, draw_circle_lines, draw_ellipse, draw_ellipse_lines};
 use crate::modista;
 use crate::music::Tema;
 use crate::paleta;
@@ -30,7 +33,7 @@ use vals_core::rng::Pcg32;
 // El arte del juego es procedural: no se dibuja nada a mano. Lo que cambia
 // respecto al neon de antes no es el detalle, es el material: esto es un cartel
 // impreso, y por eso hay papel, tinta y colores de epoca. Ver `paleta.rs`.
-const PLAYER_GLOW: Color = color_u8!(255, 226, 170, 40);
+const PLAYER_GLOW: Color = color_u8!(255, 226, 170, 92);
 /// Lo que se agranda la protagonista respecto a su esqueleto.
 const TALLA: f32 = 1.6;
 const TRAIL: Color = color_u8!(214, 198, 164, 255);
@@ -329,7 +332,7 @@ fn draw_ground(l: &Layout, t: f32) {
 }
 
 /// La letra del HUD: el baile con su figura, y debajo lo que suena.
-const LETRA_HUD: f32 = 19.0;
+const LETRA_HUD: f32 = 17.0;
 const LETRA_HUD_PIEZA: f32 = 14.0;
 
 /// Lo que dice el HUD en la figura `fase`: el baile, la figura y cual de
@@ -352,7 +355,7 @@ fn rotulos_del_hud(world: &World, fase: usize) -> (String, &'static str) {
 pub fn precalentar_hud(world: &World) {
     for fase in 0..world.boss.phase_count() {
         let (etiqueta, pieza) = rotulos_del_hud(world, fase);
-        fuentes::medir(&etiqueta, LETRA_HUD, Cara::Titulo);
+        fuentes::medir(&etiqueta, LETRA_HUD, Cara::Cuerpo);
         fuentes::medir(pieza, LETRA_HUD_PIEZA, Cara::Cuerpo);
     }
 }
@@ -362,7 +365,9 @@ fn draw_hud(world: &World, l: &Layout) {
     let o = l.to_screen(0.0, 0.0);
     let w = l.len(ARENA_W);
 
-    if !world.boss.defeated {
+    // Con los paneles puestos sobra: el cartel dice el baile y el programa, la
+    // figura, y aqui solo ensuciaba el decorado.
+    if !world.boss.defeated && !hay_paneles(l) {
         let (etiqueta, baile) = rotulos_del_hud(world, world.boss.phase);
         // Con sombra de tinta: encima ya no hay una pared lisa sino un
         // decorado, y el sol dorado del club se comia el texto crema.
@@ -371,13 +376,13 @@ fn draw_hud(world: &World, l: &Layout) {
                 fuentes::derecha(
                     &etiqueta,
                     o.x + w - 8.0 + dx,
-                    o.y + 34.0 + dx,
+                    o.y + 44.0 + dx,
                     LETRA_HUD,
-                    Cara::Titulo,
+                    Cara::Cuerpo,
                     c,
                 )
             },
-            TEXT,
+            TITLE,
         );
 
         // Y debajo, que vals suena. "Cada jefe es un baile" se entiende mejor
@@ -387,7 +392,7 @@ fn draw_hud(world: &World, l: &Layout) {
                 fuentes::derecha(
                     baile,
                     o.x + w - 8.0 + dx,
-                    o.y + 52.0 + dx,
+                    o.y + 61.0 + dx,
                     LETRA_HUD_PIEZA,
                     Cara::Cuerpo,
                     c,
@@ -453,126 +458,6 @@ fn rotulo_de_practica(world: &World, l: &Layout) {
     );
 }
 
-/// Menu. De fondo corre el replay dorado, que es el modo atractor.
-/// El menu, con los controles de lo que se este usando.
-///
-/// La lista es **la del teclado o la del mando, nunca las dos**. Enterarse de
-/// que el super era el triangulo probando los cuatro botones es exactamente lo
-/// que una pantalla de controles existe para evitar, y una lista doble se lee
-/// peor que la que toca. Cual toca lo dice `acciones::Nombres`: lo ultimo que
-/// se ha tocado.
-pub fn menu(l: &Layout, world: &World, intentos: u32, n: &Nombres) {
-    let cola = if intentos == 0 {
-        String::new()
-    } else {
-        txf(Texto::MenuIntentos, &[&intentos])
-    };
-
-    // La primera linea es como se entra; el resto, los controles. Van
-    // separadas porque no pesan lo mismo: lo primero es una invitacion y lo
-    // segundo una chuleta. Antes eran dos (volando o con salto), pero desde la
-    // ultima version el modo lo trae cada baile y no se elige aqui.
-    let lineas: Vec<Vec<Trozo>> = vec![
-        txg(Texto::MenuEntrar, &[&n.aceptar, &glifos::txt(cola)]),
-        txg(Texto::MenuMover, &[&n.mover, &n.disparar, &n.dash]),
-        txg(Texto::MenuParry, &[&n.parry, &n.saltar, &n.focus]),
-        glifos::txt(tx(Texto::MenuRosas)),
-        txg(Texto::MenuSuper, &[&n.super_]),
-        txg(Texto::MenuPausa, &[&n.pausa, &n.reintentar]),
-    ];
-
-    let o = l.to_screen(0.0, 0.0);
-    let (w, h) = (l.len(ARENA_W), l.len(ARENA_H));
-    let cx = o.x + w * 0.5;
-    draw_rectangle(o.x, o.y, w, h, fade(VEIL, 0.8));
-
-    // La protagonista, la estrella del cartel. Antes era la bailarina del vals
-    // en penumbra, pero el vals es un jefe, y el cartel de un espectaculo lo
-    // protagoniza quien lo baila. Va a todo color y **debajo** del titulo, no
-    // detras: con las letras cruzandole la cara no se leia ni ella ni VALS.
-    // Quieta, en su mejor porte, mirando alrededor, y cada cinco segundos le
-    // guina un ojo a quien mira.
-    let t = world.tick as f32;
-    let mut ella = world.player.clone();
-    ella.vel *= 0.0;
-    ella.dash.ticks_left = 0;
-    ella.parry_window = 0;
-    ella.focus_t = 0.0;
-    let pose = skeleton::pose(&ella, t, false, 1.0);
-    let gesto = protagonista::Gesto {
-        cara: if t.rem_euclid(300.0) < 24.0 {
-            protagonista::Expresion::Guino
-        } else {
-            protagonista::Expresion::Normal
-        },
-        mirada: vec2((t * 0.013).sin() * 0.6, 0.1),
-        ..protagonista::Gesto::de(&ella, t)
-    };
-    // Mide unas 37 unidades del lazo a los zapatos, 15 de ellas por debajo del
-    // centro de la pose: asi los pies caen justo encima de la carta de controles.
-    let estrella = Layout::con_escala(h * 0.32 / 37.0);
-    let pies = o.y + h * 0.80;
-    protagonista::dibujar(
-        &pose,
-        &gesto,
-        vec2(cx, pies - estrella.len(15.0)),
-        &estrella,
-        1.0,
-        false,
-    );
-
-    // Todo lo que va en pixeles se escala con la arena. Con tamanos fijos, en
-    // una ventana estrecha la invitacion caia encima del subtitulo y la
-    // chuleta se salia de la lamina.
-    let u = l.scale().clamp(0.55, 1.2);
-
-    // El titulo, con sombra de tinta y una orla Deco debajo.
-    let grande = 150.0 * u;
-    let y = o.y + h * 0.34;
-    con_sombra(
-        |dx, c| fuentes::centrado("VALS", cx + dx * 2.0, y + dx * 2.0, grande, Cara::Titulo, c),
-        TITLE,
-    );
-    let ry = y + 26.0 * u;
-    let media = w * 0.26;
-    draw_line(cx - media, ry, cx - 12.0 * u, ry, 1.5, METER_FULL);
-    draw_line(cx + 12.0 * u, ry, cx + media, ry, 1.5, METER_FULL);
-    draw_poly(cx, ry, 4, 6.0 * u, 45.0, METER_FULL);
-    con_sombra(
-        |dx, c| {
-            fuentes::centrado(
-                tx(Texto::Subtitulo),
-                cx + dx,
-                ry + 34.0 * u + dx,
-                20.0 * u,
-                Cara::Cuerpo,
-                c,
-            )
-        },
-        METER_FULL,
-    );
-
-    // La invitacion, latiendo: es lo unico que hay que hacer en esta pantalla.
-    let latido = 0.65 + 0.35 * (get_time() as f32 * 3.0).sin();
-    // Justo bajo el subtitulo, medido desde el y no desde la arena: mas abajo
-    // esta ella.
-    let y = ry + 66.0 * u;
-    for linea in &lineas[..1] {
-        glifos::centrado_con_sombra(linea, cx, y, 21.0 * u, fade(TITLE, latido));
-    }
-
-    // Y la chuleta, en una carta abajo, pequena.
-    let (cw, ch) = (w * 0.86, (24.0 + 21.0 * (lineas.len() - 1) as f32) * u);
-    let (x0, y0) = (cx - cw * 0.5, o.y + h - ch - 40.0 * u);
-    draw_rectangle(x0, y0, cw, ch, fade(paleta::TINTA, 0.55));
-    draw_rectangle_lines(x0, y0, cw, ch, 1.5, fade(METER_FULL, 0.7));
-    let mut y = y0 + 26.0 * u;
-    for linea in &lineas[1..] {
-        glifos::encajado(linea, cx, y, 16.0 * u, cw - 20.0 * u, TEXT);
-        y += 21.0 * u;
-    }
-}
-
 /// El sello del final. El de la victoria espera a que el jefe acabe de caer
 /// (`caida` a 1): primero se ve morir, y luego se celebra.
 ///
@@ -608,37 +493,19 @@ pub fn fin_de_partida(
 fn sello_de_victoria(l: &Layout, world: &World, con_tarjeta: bool, n: &Nombres) {
     let o = l.to_screen(0.0, 0.0);
     let (w, h) = (l.len(ARENA_W), l.len(ARENA_H));
-    draw_rectangle(o.x, o.y, w, h, fade(VEIL, 0.75));
-    lluvia_de_flores(l, world.baile);
-
     let (tinta, _) = paleta::del_baile(world.baile);
     let cx = o.x + w * 0.5;
-    let mut y = o.y + h * if con_tarjeta { 0.17 } else { 0.36 };
+    let mut y = o.y + h * if con_tarjeta { 0.17 } else { 0.38 };
+    draw_rectangle(o.x, o.y, w, h, fade(VEIL, 0.72));
+    // La gloria se recorta a la lamina con el paspartu, que va despues.
+    let brillo = luz::mezcla(tinta, paleta::LUZ, 0.45);
+    carton::gloria(vec2(cx, y), w * 0.62, brillo, get_time() as f32 * 0.12, 1.0);
+    lluvia_de_flores(l, world.baile);
+
     let bravo = tx(Texto::Bravo);
-    let ancho = fuentes::medir(bravo, 72.0, Cara::Titulo).width;
-    let (rw, rh) = (ancho * 0.5 + 40.0, 50.0);
-    draw_rectangle(
-        cx - rw,
-        y - rh,
-        rw * 2.0,
-        rh * 2.0,
-        fade(paleta::TINTA, 0.6),
-    );
-    for (d, grosor, alfa) in [(0.0, 4.0, 1.0), (8.0, 1.5, 0.6)] {
-        draw_rectangle_lines(
-            cx - rw - d,
-            y - rh - d,
-            (rw + d) * 2.0,
-            (rh + d) * 2.0,
-            grosor,
-            fade(tinta, alfa),
-        );
-    }
-    con_sombra(
-        |dx, c| fuentes::centrado(bravo, cx + dx, y + 20.0 + dx, 72.0, Cara::Titulo, c),
-        tinta,
-    );
-    y += rh + 48.0;
+    let tam = carton::a_medida(bravo, l.len(128.0), w * 0.86, Cara::Titulo);
+    carton::rotulo(bravo, cx, y + tam * 0.34, tam, tinta, 1.0);
+    y += tam * 0.5 + 40.0;
     let entero = if world.noche {
         tx(Texto::NocheEntera).to_owned()
     } else if world.practica {
@@ -723,6 +590,39 @@ fn recorrido_de_la_noche(world: &World) -> f32 {
     ((world.boss_index as f32 + recorrido(world)) / total).clamp(0.0, 1.0)
 }
 
+/// El "se acabo", con su resplandor rojo detras. Devuelve donde sigue la letra.
+pub(crate) fn se_acabo(cx: f32, y: f32, w: f32, u: f32) -> f32 {
+    let fin = tx(Texto::SeAcabo);
+    let tam = carton::a_medida(fin, 104.0 * u, w * 0.84, Cara::Titulo);
+    luz::halo(vec2(cx, y), tam * 3.4, tam * 1.5, fade(DEFEAT, 0.42));
+    carton::rotulo(fin, cx, y + tam * 0.34, tam, DEFEAT, 1.0);
+    y + tam * 0.5 + 42.0
+}
+
+/// La barra de hasta donde llegaste, con un rombo por figura y el lazo de ella
+/// clavado donde cayo.
+pub(crate) fn recorrido_en_barra(cx: f32, y: f32, ancho: f32, hecho: f32, marcas: usize) {
+    let (x0, alto) = (cx - ancho * 0.5, 11.0);
+    barra_de_vida(x0, y, ancho, alto, hecho);
+    for i in 1..marcas.max(1) {
+        let c = vec2(x0 + ancho * i as f32 / marcas as f32, y + alto * 0.5);
+        rombo(c, 9.5, TINTA);
+        rombo(c, 7.0, METER_FULL);
+    }
+    let c = vec2(x0 + ancho * hecho.clamp(0.0, 1.0), y - 6.0);
+    for (g, color) in [(2.0, TINTA), (0.0, protagonista::LAZO)] {
+        for s in [-1.0, 1.0] {
+            draw_triangle(
+                c,
+                c + vec2(s * (11.0 + g), -7.0 - g),
+                c + vec2(s * (11.0 + g), 5.0 + g),
+                color,
+            );
+        }
+        draw_circle(c.x, c.y, 3.6 + g, color);
+    }
+}
+
 /// El sello del KO y la barra de lo que te falto.
 ///
 /// La barra es lo mas Cuphead que hay aqui, y no por el dibujo: es que **un
@@ -739,28 +639,10 @@ fn recorrido_de_la_noche(world: &World) -> f32 {
 fn sello_de_derrota(l: &Layout, world: &World, bailado: u64, n: &Nombres) -> Vec<(Rect, Accion)> {
     let o = l.to_screen(0.0, 0.0);
     let (w, h) = (l.len(ARENA_W), l.len(ARENA_H));
-    draw_rectangle(o.x, o.y, w, h, VEIL);
-
+    draw_rectangle(o.x, o.y, w, h, fade(VEIL, 0.86));
     let cx = o.x + w * 0.5;
     let mut y = o.y + h * 0.30;
-
-    // El sello: el titulo con una orla alrededor, como un cuno de tinta.
-    let fin = tx(Texto::SeAcabo);
-    let ancho = fuentes::medir(fin, 64.0, Cara::Titulo).width;
-    let (rw, rh) = (ancho * 0.5 + 34.0, 44.0);
-    for (grosor, alfa) in [(4.0, 1.0), (1.5, 0.6)] {
-        let d = if grosor > 2.0 { 0.0 } else { 7.0 };
-        draw_rectangle_lines(
-            cx - rw - d,
-            y - rh - d,
-            (rw + d) * 2.0,
-            (rh + d) * 2.0,
-            grosor,
-            fade(DEFEAT, alfa),
-        );
-    }
-    fuentes::centrado(fin, cx, y + 16.0, 64.0, Cara::Titulo, DEFEAT);
-    y += rh + 46.0;
+    y = se_acabo(cx, y, w, l.len(1.0));
 
     // Donde caiste.
     let quien = format!(
@@ -778,17 +660,8 @@ fn sello_de_derrota(l: &Layout, world: &World, bailado: u64, n: &Nombres) -> Vec
     } else {
         (recorrido(world), world.boss.phase_count())
     };
-    let barra = w * 0.56;
-    let x0 = cx - barra * 0.5;
-    draw_rectangle(x0, y, barra, 9.0, HP_BAR_BG);
-    draw_rectangle(x0, y, barra * hecho, 9.0, HP_BAR);
-    draw_rectangle_lines(x0, y, barra, 9.0, 1.5, fade(TEXT_DIM, 0.9));
-    // Las marcas de cada figura, para que la barra diga algo y no solo llene.
-    let marcas = marcas.max(1);
-    for i in 1..marcas {
-        let x = x0 + barra * i as f32 / marcas as f32;
-        draw_line(x, y, x, y + 9.0, 1.5, fade(TEXT_DIM, 0.9));
-    }
+    recorrido_en_barra(cx, y, w * 0.60, hecho, marcas);
+    y += 12.0;
     y += 26.0;
     let pct = (hecho * 100.0).round() as u32;
     let (llegaste, reintentar) = if world.noche {
@@ -857,8 +730,19 @@ fn draw_boss(world: &World, alpha: f32, l: &Layout, caida: f32) {
     let (pulso, brillo) = bailarines::halo(t, vida);
     let r = l.len(b.radius) * pulso;
     if !b.defeated {
-        draw_circle(s.x, s.y, r, fade(BOSS_CORE, 0.55));
-        draw_poly_lines(s.x, s.y, 24, r, 0.0, 1.5, fade(tinta_cuerpo, 0.20 + brillo));
+        // Una sombra sin borde lo separa del decorado —antes era un disco, y
+        // parecia una pegatina— y por detras le da su propia luz.
+        luz::halo(s, r * 2.6, r * 2.6, fade(tinta_cuerpo, 0.34));
+        luz::halo(s, r * 1.7, r * 1.7, fade(BOSS_CORE, 0.85));
+        draw_circle_lines(s.x, s.y, r, l.len(1.3), fade(tinta_cuerpo, 0.20 + brillo));
+        // Cuatro rombos en el aro, girando despacio, y mas deprisa segun se
+        // queda sin vida.
+        for i in 0..4 {
+            let a = t * (0.006 + 0.014 * (1.0 - vida)) + i as f32 * std::f32::consts::FRAC_PI_2;
+            let c = s + Vec2::from_angle(a) * r;
+            rombo(c, l.len(3.4), TINTA);
+            rombo(c, l.len(2.2), fade(tinta_cuerpo, 0.55 + brillo));
+        }
     }
 
     // Y la figura. El jefe es un bailarin, y baila lo suyo.
@@ -905,13 +789,55 @@ fn draw_boss(world: &World, alpha: f32, l: &Layout, caida: f32) {
 }
 
 /// Una barra de vida: la del jefe y la del portero de un paseo.
+///
+/// Un tubo de tinta con su filete de oro y un rombo en cada punta, y dentro el
+/// carmin con su brillo arriba: es de cristal, no un rectangulo.
 pub(crate) fn barra_de_vida(x: f32, y: f32, w: f32, alto: f32, frac: f32) {
+    let g = (alto * 0.34).max(2.0);
+    draw_rectangle(x - g, y - g, w + g * 2.0, alto + g * 2.0, TINTA);
+    draw_rectangle_lines(
+        x - g,
+        y - g,
+        w + g * 2.0,
+        alto + g * 2.0,
+        (g * 0.7).max(1.5),
+        fade(METER_FULL, 0.75),
+    );
     draw_rectangle(x, y, w, alto, HP_BAR_BG);
-    draw_rectangle(x, y, w * frac.clamp(0.0, 1.0), alto, HP_BAR);
+    let lleno = w * frac.clamp(0.0, 1.0);
+    luz::degradado(
+        x,
+        y,
+        lleno,
+        alto,
+        &[
+            (0.0, color_u8!(246, 118, 112, 255)),
+            (0.35, HP_BAR),
+            (1.0, color_u8!(134, 26, 44, 255)),
+        ],
+    );
+    // El canto por donde se vacia, encendido.
+    if frac > 0.0 && frac < 1.0 {
+        let c = fade(color_u8!(255, 214, 180, 255), 0.9);
+        draw_rectangle(x + lleno - 1.5, y, 1.5, alto, c);
+    }
+    for px in [x - g, x + w + g] {
+        let c = vec2(px, y + alto * 0.5);
+        rombo(c, alto * 0.95 + 2.0, TINTA);
+        rombo(c, alto * 0.95, METER_FULL);
+        rombo(c, alto * 0.42, color_u8!(168, 40, 48, 255));
+    }
 }
 
-/// Barra de vida de la fase y, debajo, lo que queda del baile entero con una
-/// marca por figura, como la barra del KO.
+/// Un rombo de `r` de medio alto: el remate Deco de medio juego.
+pub(crate) fn rombo(c: Vec2, r: f32, color: Color) {
+    let p = [vec2(0.0, -r), vec2(r, 0.0), vec2(0.0, r), vec2(-r, 0.0)].map(|d| c + d);
+    luz::cuad(p, [color; 4]);
+}
+
+/// La vida de la figura y, debajo, un rombo por cada figura del baile: huecos
+/// los bailados, de oro la que suena y en carmin los que quedan. Es lo mismo
+/// que dice el programa, para cuando no cabe.
 ///
 /// Tras un cambio de figura la barra no salta a llena: se rellena durante el
 /// respiro del jefe, que es lo que dice que la figura nueva empieza de cero.
@@ -921,44 +847,82 @@ fn draw_hp_bar(world: &World, alpha: f32, l: &Layout) {
         return;
     }
     let o = l.to_screen(0.0, 0.0);
-    let w = l.len(ARENA_W);
-    let alto = 6.0;
-    let y = o.y + 8.0;
+    let k = l.scale().clamp(0.7, 1.4);
+    let (margen, alto) = (l.len(30.0), 7.0 * k);
+    let (x, y, w) = (o.x + margen, o.y + 14.0 * k, l.len(ARENA_W) - margen * 2.0);
 
     let llenado = tras_el_cambio(world, alpha).map_or(1.0, |t| {
         jefes::suave(jefes::tramo(t, 4.0, RESPIRO_TICKS as f32))
     });
-    barra_de_vida(o.x, y, w, alto, b.hp_ratio() * llenado);
+    // Una sombra detras, que la barra va encima de un cielo.
+    luz::degradado(
+        o.x,
+        o.y,
+        l.len(ARENA_W),
+        40.0 * k,
+        &[(0.0, fade(TINTA, 0.62)), (1.0, fade(TINTA, 0.0))],
+    );
+    barra_de_vida(x, y, w, alto, b.hp_ratio() * llenado);
 
-    let (y, alto) = (y + alto + 3.0, 4.0);
-    barra_de_vida(o.x, y, w, alto, 1.0 - recorrido(world));
     let figuras = b.phase_count().max(1);
-    for i in 1..figuras {
-        let x = o.x + w * i as f32 / figuras as f32;
-        draw_line(x, y, x, y + alto, 1.5, fade(TEXT_DIM, 0.9));
+    let paso = 15.0 * k;
+    for i in 0..figuras {
+        let c = vec2(
+            x + w * 0.5 + (i as f32 - (figuras - 1) as f32 * 0.5) * paso,
+            y + alto + 11.0 * k,
+        );
+        let r = 4.6 * k;
+        rombo(c, r + 1.8 * k, TINTA);
+        match i.cmp(&b.phase) {
+            std::cmp::Ordering::Less => rombo(c, r * 0.8, fade(METER_FULL, 0.25)),
+            std::cmp::Ordering::Equal => {
+                luz::halo(c, r * 4.0, r * 4.0, fade(METER_FULL, 0.45));
+                rombo(c, r * 1.15, METER_FULL);
+            }
+            std::cmp::Ordering::Greater => rombo(c, r, HP_BAR),
+        }
     }
 }
 
-/// Los disparos del jugador: trazos finos, para no confundirlos con las balas
-/// que matan.
+/// Los disparos del jugador: agujas de luz, claras en la punta y escarlata en
+/// la cola.
+///
+/// Se afinan y se apagan hacia atras a proposito: las balas que matan son
+/// redondas y tienen canto de tinta, y estas ni lo uno ni lo otro. Antes eran
+/// una raya con un punto de hueso, del color de la bala pequena.
 fn draw_player_shots(world: &World, l: &Layout) {
     for b in world.player_shots.iter_live() {
         let s = l.to_screen(b.pos.x, b.pos.y);
         // A lo largo de por donde va: el abanico sale en diagonal y la
         // serpentina se tuerce. La castanuela es gorda.
-        let d = b.vel.normalize_or_zero() * l.len(14.0);
+        let d = b.vel.normalize_or_zero();
+        let d = vec2(d.x, d.y);
         let gorda = b.kind != vals_core::bullets::KIND_NEEDLE;
-        let (grueso, r) = if gorda { (5.0, 6.0) } else { (2.0, 2.5) };
-        draw_line(
-            s.x - d.x,
-            s.y - d.y,
-            s.x + d.x,
-            s.y + d.y,
-            grueso,
-            fade(SHOT, 0.85),
-        );
-        draw_circle(s.x, s.y, l.len(r), SHOT);
+        let (grueso, largo) = if gorda { (5.2, 30.0) } else { (2.3, 34.0) };
+        aguja(l, s, d, grueso, largo);
     }
+}
+
+/// Una aguja con la punta en `s` mirando a `d`: escarlata por fuera y con el
+/// alma clara, afinandose hacia la cola.
+pub(crate) fn aguja(l: &Layout, s: Vec2, d: Vec2, grueso: f32, largo: f32) {
+    let (punta, cola) = (s + d * l.len(13.0), s - d * l.len(largo));
+    let lado = d.perp() * l.len(grueso);
+    let rojo = protagonista::LAZO;
+    let nada = fade(rojo, 0.0);
+    luz::cuad(
+        [cola, s - lado * 1.5, punta, s + lado * 1.5],
+        [nada, fade(rojo, 0.60), fade(rojo, 0.80), fade(rojo, 0.60)],
+    );
+    luz::cuad(
+        [
+            s - d * l.len(largo * 0.5),
+            s - lado * 0.7,
+            punta,
+            s + lado * 0.7,
+        ],
+        [fade(SHOT, 0.0), SHOT, WHITE, SHOT],
+    );
 }
 
 /// Color de una bala y si lleva anillo de parryable.
@@ -1022,11 +986,6 @@ pub fn draw_bullets_at(bullets: &Bullets, l: &Layout, phase: f32) {
     }
 }
 
-thread_local! {
-    /// El grano del papel. Se calcula una vez y no se vuelve a tocar.
-    static GRANO: Vec<(f32, f32, f32)> = paleta::grano();
-}
-
 /// El papel: el fondo de todo, con su grano.
 ///
 /// Esto es lo que antes era `clear_background` de un negro azulado, o sea nada.
@@ -1045,52 +1004,122 @@ fn papel() {
 /// figuras. En una ventana vertical no caben y no se dibujan: nada de esto hace
 /// falta para jugar.
 fn paneles(world: &World, alpha: f32, l: &Layout) {
-    let o = l.to_screen(0.0, 0.0);
-    let margen = o.x;
-    if margen < 170.0 {
+    if !hay_paneles(l) {
         return;
     }
-    let ancho = (margen - 44.0).min(250.0);
+    // Sin la sacudida: el papel y lo que hay en el no tiemblan con la arena.
+    let o = l.to_screen(0.0, 0.0);
+    let margen = o.x;
+    let ancho = ancho_del_panel(l);
     let alto = l.len(ARENA_H);
-    cartel_del_baile(world, alpha, margen * 0.5, o.y, ancho, alto);
+    let en_escena = EnElCartel {
+        baile: world.baile,
+        nombre: &world.boss.name,
+        fase: world.boss.phase,
+        vida: world.boss.hp_ratio(),
+        t: world.tick as f32 + alpha,
+    };
+    cartel(&en_escena, margen * 0.5, o.y, ancho, alto);
     programa(world, o.x + l.len(ARENA_W) + margen * 0.5, o.y, ancho, alto);
 }
 
-/// El cartel: el nombre del baile arriba, la bailarina bailando en su tinta, y
-/// la pieza al pie. Es la carta de presentacion de cada jefe en Cuphead, hecha
-/// a la manera de un cartel de 1900.
-fn cartel_del_baile(world: &World, alpha: f32, cx: f32, y0: f32, ancho: f32, alto: f32) {
-    let x0 = cx - ancho * 0.5;
-    let h = alto * 0.78;
-    orla(x0, y0, ancho, h);
+/// El ancho del cartel y del programa: lo que deja el margen, sin pasarse.
+fn ancho_del_panel(l: &Layout) -> f32 {
+    (l.to_screen(0.0, 0.0).x - 52.0).min(l.len(ARENA_H) * 0.33)
+}
 
-    // El nombre, encogido hasta que quepa: "EL CHARLESTON" no mide lo que
-    // "EL VALS".
-    let titulo = nombre(&world.boss.name).to_uppercase();
-    let mut tam = 40.0;
-    while tam > 18.0 && fuentes::medir(&titulo, tam, Cara::Titulo).width > ancho - 24.0 {
-        tam -= 2.0;
+/// Si a los lados de la lamina caben el cartel y el programa.
+fn hay_paneles(l: &Layout) -> bool {
+    l.to_screen(0.0, 0.0).x >= 170.0
+}
+
+/// Lo que sale en un cartel: que jefe, en que figura y como esta.
+struct EnElCartel<'a> {
+    baile: usize,
+    nombre: &'a str,
+    fase: usize,
+    vida: f32,
+    t: f32,
+}
+
+/// Los dos carteles de la portada, uno a cada lado: los jefes de la noche
+/// pegados en la pared. `t` son segundos.
+pub(crate) fn carteles_de_la_pared(l: &Layout, izquierda: usize, derecha: usize, t: f32) {
+    if !hay_paneles(l) {
+        return;
     }
-    fuentes::centrado(&titulo, cx, y0 + 52.0, tam, Cara::Titulo, TINTA);
+    let o = l.to_screen(0.0, 0.0);
+    let (ancho, alto) = (ancho_del_panel(l), l.len(ARENA_H));
+    let otro = o.x + l.len(ARENA_W) + o.x * 0.5;
+    for (baile, cx) in [(izquierda, o.x * 0.5), (derecha, otro)] {
+        let c = EnElCartel {
+            baile,
+            nombre: BAILES_POR_NOMBRE[baile],
+            fase: 0,
+            vida: 1.0,
+            t: t * 60.0,
+        };
+        cartel(&c, cx, o.y + alto * 0.10, ancho, alto);
+    }
+}
 
-    // El escenario del cartel: un campo plano de la tinta del baile, y la
-    // bailarina encima en silueta. Es el recurso de Toulouse-Lautrec: color
-    // plano y una figura negra, y se lee desde el otro lado de la calle.
-    let (tinta, ropa) = paleta::del_baile(world.baile);
-    let (sx, sy, sw, sh) = (x0 + 14.0, y0 + 74.0, ancho - 28.0, h - 150.0);
-    draw_rectangle(sx, sy, sw, sh, tinta);
-    draw_rectangle_lines(sx, sy, sw, sh, 2.5, TINTA);
+/// Los nombres de los bailes en el orden de sus ficheros, como los escriben.
+const BAILES_POR_NOMBRE: [&str; vals_core::boss::BAILES] = [
+    "El Vals",
+    "El Tango",
+    "El Charleston",
+    "El Cancan",
+    "El Flamenco",
+];
 
-    let t = world.tick as f32 + alpha;
-    let (pulso, fuerte) = salon::latido(Tema::de(world.baile, world.boss.phase), t);
+/// El cartel: el nombre del baile arriba, el jefe en su tinta, y la pieza al
+/// pie. Es la carta de presentacion de cada jefe en Cuphead, hecha a la manera
+/// de un cartel de 1900.
+fn cartel(c: &EnElCartel, cx: f32, y0: f32, ancho: f32, alto: f32) {
+    let x0 = cx - ancho * 0.5;
+    let u = ancho / 250.0;
+    let h = alto * 0.80;
+    let (tinta, ropa) = paleta::del_baile(c.baile);
+    orla(x0, y0, ancho, h, tinta);
+
+    // El nombre en una banda de tinta, encogido hasta que quepa: "EL
+    // CHARLESTON" no mide lo que "EL VALS".
+    let titulo = nombre(c.nombre).to_uppercase();
+    let mut tam = 42.0 * u;
+    while tam > 14.0 && fuentes::medir(&titulo, tam, Cara::Titulo).width > ancho - 40.0 * u {
+        tam -= 1.0;
+    }
+    let banda = 66.0 * u;
+    draw_rectangle(x0 + 9.0 * u, y0 + 9.0 * u, ancho - 18.0 * u, banda, TINTA);
+    // Dos veces, corrida un pelo: la Poiret es finisima, y en un cartel el
+    // titulo es lo mas gordo.
+    let y = y0 + 9.0 * u + banda * 0.5 + tam * 0.33;
+    carton::gordo(&titulo, cx, y, tam, 0.8 * u, paleta::PAPEL);
+
+    // El escenario del cartel: su tinta con rayos detras, y el jefe encima en
+    // silueta. Es el recurso de Toulouse-Lautrec: color plano y una figura
+    // negra, y se lee desde el otro lado de la calle.
+    let (sx, sy) = (x0 + 9.0 * u, y0 + 9.0 * u + banda);
+    let (sw, sh) = (ancho - 18.0 * u, h - banda - 74.0 * u);
+    let t = c.t;
+    let (pulso, fuerte) = salon::latido(Tema::de(c.baile, c.fase), t);
+    rayos(
+        Rect::new(sx, sy, sw, sh),
+        vec2(cx, sy + sh * 0.56),
+        tinta,
+        t * 0.0016,
+        pulso,
+    );
+    draw_rectangle_lines(sx, sy, sw, sh, 3.0 * u, TINTA);
+
     jefes::dibujar(
-        bailarin(world),
+        c.baile,
         &jefes::Escena {
             centro: vec2(cx, sy + sh * 0.56),
-            escala: (sh / 44.0).min(sw / 30.0),
+            escala: (sh / 44.0).min(sw / 40.0),
             t,
-            fase: world.boss.phase,
-            vida: world.boss.hp_ratio(),
+            fase: c.fase,
+            vida: c.vida,
             pulso,
             fuerte,
             tinta: TINTA,
@@ -1101,12 +1130,75 @@ fn cartel_del_baile(world: &World, alpha: f32, cx: f32, y0: f32, ancho: f32, alt
 
     // La pieza, partida por el guion si no cabe: "El Danubio azul" arriba y
     // "Johann Strauss II, 1867" debajo.
-    let pieza = nombre(Tema::de(world.baile, world.boss.phase).titulo());
-    let mut y = sy + sh + 28.0;
-    for trozo in pieza.split(" - ") {
-        fuentes::centrado(trozo, cx, y, 15.0, Cara::Cuerpo, TEXT_PAPEL_FUERTE);
-        y += 19.0;
+    let pieza = nombre(Tema::de(c.baile, c.fase).titulo());
+    let mut y = sy + sh + 27.0 * u;
+    for (i, trozo) in pieza.split(" - ").enumerate() {
+        let (tam, c) = if i == 0 {
+            (17.0 * u, TEXT_PAPEL_FUERTE)
+        } else {
+            (13.5 * u, TEXT_PAPEL)
+        };
+        fuentes::centrado(trozo, cx, y, tam, Cara::Cuerpo, c);
+        y += 20.0 * u;
     }
+}
+
+/// Un campo de tinta con rayos que salen de detras de la figura, salpicado
+/// hacia los bordes. Se recorta al rectangulo cortando cada rayo en su borde.
+pub(crate) fn rayos(r: Rect, foco: Vec2, tinta: Color, giro: f32, pulso: f32) {
+    draw_rectangle(r.x, r.y, r.w, r.h, tinta);
+    let claro = fade(luz::mezcla(tinta, WHITE, 0.55), 0.30 + 0.16 * pulso);
+    // Hasta donde llega un rayo sin salirse.
+    let borde = |a: f32| {
+        let d = Vec2::from_angle(a);
+        let x = if d.x > 0.0 {
+            r.x + r.w - foco.x
+        } else {
+            foco.x - r.x
+        };
+        let y = if d.y > 0.0 {
+            r.y + r.h - foco.y
+        } else {
+            foco.y - r.y
+        };
+        foco + d * (x / d.x.abs().max(1e-4)).min(y / d.y.abs().max(1e-4))
+    };
+    let n = 14;
+    let paso = std::f32::consts::TAU / n as f32;
+    for i in 0..n {
+        // Cada rayo en tajadas finas: asi las esquinas salen cuadradas.
+        const TAJADAS: usize = 6;
+        for k in 0..TAJADAS {
+            let a = giro + (i as f32 + 0.5 * k as f32 / TAJADAS as f32) * paso;
+            let b = giro + (i as f32 + 0.5 * (k + 1) as f32 / TAJADAS as f32) * paso;
+            draw_triangle(foco, borde(a), borde(b), claro);
+        }
+    }
+    let lado = r.w.min(r.h);
+    luz::halo(
+        foco,
+        lado * 0.5,
+        lado * 0.5,
+        fade(luz::mezcla(tinta, WHITE, 0.7), 0.55),
+    );
+    let sombra = luz::mezcla(tinta, TINTA, 0.75);
+    luz::vineta(r.x, r.y, r.w, r.h, sombra, 0.55);
+    luz::salpicar(
+        r.x,
+        r.y,
+        r.w,
+        r.h * 0.45,
+        fade(sombra, 0.60),
+        fade(sombra, 0.0),
+    );
+    luz::salpicar(
+        r.x,
+        r.y + r.h * 0.45,
+        r.w,
+        r.h * 0.55,
+        fade(sombra, 0.0),
+        fade(sombra, 0.85),
+    );
 }
 
 /// El programa de mano: las figuras del baile, con la que suena marcada.
@@ -1115,71 +1207,156 @@ fn cartel_del_baile(world: &World, alpha: f32, cx: f32, y0: f32, ancho: f32, alt
 /// por cual vas es saber cuanto queda.
 fn programa(world: &World, cx: f32, y0: f32, ancho: f32, alto: f32) {
     let x0 = cx - ancho * 0.5;
-    let h = alto * 0.78;
-    orla(x0, y0, ancho, h);
+    let u = ancho / 250.0;
+    let h = alto * 0.80;
+    let (tinta, _) = paleta::del_baile(world.baile);
+    orla(x0, y0, ancho, h, tinta);
 
-    fuentes::centrado(
+    carton::gordo(
         tx(Texto::Programa),
         cx,
-        y0 + 46.0,
-        28.0,
-        Cara::Titulo,
+        y0 + 52.0 * u,
+        31.0 * u,
+        0.7 * u,
         TINTA,
     );
-    draw_line(
-        x0 + 30.0,
-        y0 + 60.0,
-        x0 + ancho - 30.0,
-        y0 + 60.0,
-        1.5,
-        TINTA,
-    );
+    filete(cx, y0 + 70.0 * u, ancho * 0.36, tinta, u);
 
+    // Las figuras se reparten todo el alto: con tres o con cuatro, el programa
+    // va lleno.
     let b = &world.boss;
-    let mut y = y0 + 100.0;
-    for i in 0..b.phase_count() {
-        let (color, tachada) = match i.cmp(&b.phase) {
-            std::cmp::Ordering::Less => (TEXT_PAPEL, true),
-            std::cmp::Ordering::Equal => (TEXT_PAPEL_FUERTE, false),
-            std::cmp::Ordering::Greater => (fade(TEXT_PAPEL, 0.7), false),
+    let n = b.phase_count().max(1);
+    let (arriba, abajo) = (y0 + 92.0 * u, y0 + h - 86.0 * u);
+    let paso = ((abajo - arriba) / n as f32).min(120.0 * u);
+    let desde = arriba + (abajo - arriba - paso * n as f32) * 0.5;
+    for i in 0..n {
+        let y = desde + paso * (i as f32 + 0.5);
+        let suena = i == b.phase;
+        let color = match i.cmp(&b.phase) {
+            std::cmp::Ordering::Less => fade(TEXT_PAPEL, 0.75),
+            std::cmp::Ordering::Equal => paleta::PAPEL,
+            std::cmp::Ordering::Greater => TEXT_PAPEL_FUERTE,
         };
-        fuentes::centrado(&cartela::ordinal(i), cx, y, 12.0, Cara::Cuerpo, color);
+        // La que suena, impresa en la tinta del baile.
+        if suena {
+            let (w, a) = (ancho - 26.0 * u, 62.0 * u);
+            let r = Rect::new(cx - w * 0.5, y - a * 0.5, w, a);
+            draw_rectangle(r.x, r.y, r.w, r.h, luz::mezcla(tinta, TINTA, 0.22));
+            luz::salpicar(r.x, r.y, r.w, r.h, fade(TINTA, 0.0), fade(TINTA, 0.55));
+            draw_rectangle_lines(r.x, r.y, r.w, r.h, 3.0 * u, TINTA);
+            for x in [r.x, r.x + r.w] {
+                rombo(vec2(x, y), 8.0 * u, TINTA);
+                rombo(vec2(x, y), 5.0 * u, METER_FULL);
+            }
+        }
+        fuentes::centrado(
+            &cartela::ordinal(i),
+            cx,
+            y - 9.0 * u,
+            12.5 * u,
+            Cara::Cuerpo,
+            fade(color, 0.85),
+        );
         let nombre = nombre(b.figura(i));
         // Los nombres largos ("La rueda y el grand ecart") se encogen para
         // caber en la orla en vez de salirse del programa.
-        let ancho_22 = fuentes::medir(nombre, 22.0, Cara::Titulo).width;
-        let tam = (22.0 * (ancho - 70.0) / ancho_22.max(1.0)).min(22.0);
-        fuentes::centrado(nombre, cx, y + 24.0, tam, Cara::Titulo, color);
-        if tachada {
+        let tam = 24.0 * u;
+        let mide = fuentes::medir(nombre, tam, Cara::Titulo).width;
+        let tam = tam * ((ancho - 62.0 * u) / mide.max(1.0)).min(1.0);
+        let g = if suena { 0.55 } else { 0.3 };
+        carton::gordo(nombre, cx, y + 16.0 * u, tam, g * u, color);
+        if i < b.phase {
             // Lo ya bailado, tachado a pluma, como en un programa usado.
-            let mitad = fuentes::medir(nombre, tam, Cara::Titulo).width * 0.5 + 6.0;
-            draw_line(cx - mitad, y + 17.0, cx + mitad, y + 17.0, 2.0, color);
-        }
-        if i == b.phase {
-            // Y la que suena, senalada con una mano de imprenta: un triangulo.
-            let ax = x0 + 16.0;
-            draw_triangle(
-                vec2(ax, y + 8.0),
-                vec2(ax, y + 24.0),
-                vec2(ax + 11.0, y + 16.0),
-                TINTA,
+            let mitad = fuentes::medir(nombre, tam, Cara::Titulo).width * 0.5 + 6.0 * u;
+            draw_line(
+                cx - mitad,
+                y + 11.0 * u,
+                cx + mitad,
+                y + 7.0 * u,
+                2.2 * u,
+                fade(TEXT_PAPEL_ROJO, 0.8),
             );
         }
-        y += 64.0;
+    }
+
+    // Al pie, la rosa.
+    filete(cx, y0 + h - 78.0 * u, ancho * 0.36, tinta, u);
+    rosa_de_cartel(vec2(cx, y0 + h - 42.0 * u), 15.0 * u, tinta);
+}
+
+/// Un filete partido con un rombo en medio.
+fn filete(cx: f32, y: f32, medio: f32, tinta: Color, u: f32) {
+    for s in [-1.0, 1.0] {
+        draw_line(cx + s * 13.0 * u, y, cx + s * medio, y, 1.8 * u, TINTA);
+        draw_line(
+            cx + s * 20.0 * u,
+            y + 4.0 * u,
+            cx + s * medio * 0.72,
+            y + 4.0 * u,
+            1.0 * u,
+            fade(TINTA, 0.6),
+        );
+    }
+    rombo(vec2(cx, y + 1.5 * u), 6.5 * u, TINTA);
+    rombo(vec2(cx, y + 1.5 * u), 4.0 * u, tinta);
+}
+
+/// Una rosa modernista: petalos en espiral y dos tallos que se abren.
+pub(crate) fn rosa_de_cartel(c: Vec2, r: f32, tinta: Color) {
+    let hoja = color_u8!(74, 104, 78, 255);
+    for s in [-1.0, 1.0] {
+        let mut antes = c + vec2(s * r * 0.6, r * 0.3);
+        for k in 1..=10 {
+            let f = k as f32 / 10.0;
+            let p = c + vec2(
+                s * r * (0.6 + 4.4 * f),
+                r * (0.3 + 0.75 * (f * 4.2).sin() * (1.0 - f * 0.4)),
+            );
+            draw_line(antes.x, antes.y, p.x, p.y, r * 0.16 * (1.3 - f), TINTA);
+            antes = p;
+        }
+        for (f, a) in [(1.9, -0.55), (3.1, 0.75), (4.3, -0.5)] {
+            let p = c + vec2(s * r * f, r * (0.35 + a * 0.5));
+            draw_ellipse(p.x, p.y, r * 0.62, r * 0.27, s * a * 50.0, TINTA);
+            draw_ellipse(p.x, p.y, r * 0.48, r * 0.17, s * a * 50.0, hoja);
+        }
+    }
+    draw_circle(c.x, c.y, r + r * 0.12, TINTA);
+    for (k, f) in [(0, 1.0), (1, 0.76), (2, 0.52), (3, 0.28)] {
+        let d = Vec2::from_angle(k as f32 * 2.1) * r * 0.10;
+        draw_circle(c.x + d.x, c.y + d.y, r * f + r * 0.05, TINTA);
+        draw_circle(
+            c.x + d.x,
+            c.y + d.y,
+            r * f - r * 0.05,
+            luz::mezcla(tinta, if k & 1 == 0 { TINTA } else { WHITE }, 0.16),
+        );
     }
 }
 
-/// Una orla de cartel: papel un punto mas claro, tinta gruesa y un filete.
+/// Una orla de cartel: papel un punto mas claro, tinta gruesa, un filete de la
+/// tinta del baile por dentro y las esquinas en escalera.
 ///
 /// Hierve con la linea, sembrada por donde esta: las dos del cartel y el
 /// programa son distintas y no tiemblan a la par.
-fn orla(x: f32, y: f32, w: f32, h: f32) {
+fn orla(x: f32, y: f32, w: f32, h: f32, tinta: Color) {
     let centro = vec2(x + w * 0.5, y + h * 0.5);
     let semilla = (x as u64) << 20 ^ y as u64;
+    // La sombra que deja una hoja puesta encima de otra. No hierve.
+    luz::cuad(
+        [
+            vec2(x + 5.0, y + 7.0),
+            vec2(x + w + 7.0, y + 7.0),
+            vec2(x + w + 7.0, y + h + 9.0),
+            vec2(x + 5.0, y + h + 9.0),
+        ],
+        [fade(TINTA, 0.22); 4],
+    );
+    draw_rectangle(x, y, w, h, color_u8!(238, 227, 200, 255));
+    luz::fibras(Rect::new(x, y, w, h), color_u8!(120, 92, 60, 150));
     trazo::hervir(centro, centro.distance(vec2(x, y)), semilla, || {
-        draw_rectangle(x, y, w, h, fade(WHITE, 0.18));
-        draw_rectangle_lines(x, y, w, h, 3.5, TINTA);
-        draw_rectangle_lines(x - 6.0, y - 6.0, w + 12.0, h + 12.0, 1.2, fade(TINTA, 0.55));
+        draw_rectangle_lines(x, y, w, h, 7.0, TINTA);
+        draw_rectangle_lines(x + 6.0, y + 6.0, w - 12.0, h - 12.0, 2.4, fade(tinta, 0.85));
     });
 }
 
@@ -1207,15 +1384,16 @@ pub(crate) fn paspartu_de(l: &Layout, tam: Vec2) {
     draw_rectangle(0.0, o.y, o.x, h, papel);
     draw_rectangle(o.x + w, o.y, sw - o.x - w, h, papel);
 
-    let dentro = |x: f32, y: f32| x > o.x && x < o.x + w && y > o.y && y < o.y + h;
-    GRANO.with(|motas| {
-        for (x, y, r) in motas {
-            let (px, py) = (x * sw, y * sh);
-            if !dentro(px, py) {
-                draw_circle(px, py, *r, fade(paleta::TINTA, 0.07));
-            }
-        }
-    });
+    // La fibra va solo en el papel: cuatro tiras alrededor de la lamina.
+    let fibra = fade(color_u8!(120, 92, 60, 255), 0.75);
+    for r in [
+        Rect::new(0.0, 0.0, sw, o.y),
+        Rect::new(0.0, o.y + h, sw, sh - o.y - h),
+        Rect::new(0.0, o.y, o.x, h),
+        Rect::new(o.x + w, o.y, sw - o.x - w, h),
+    ] {
+        luz::fibras(r, fibra);
+    }
     marco(l, tam);
 }
 
@@ -1238,33 +1416,34 @@ fn trazar_marco(l: &Layout, tam: Vec2) {
     let o = l.to_screen(0.0, 0.0);
     let (w, h) = (l.len(tam.x), l.len(tam.y));
     let gordo = l.len(5.0);
-    let fino = l.len(1.2);
-    let aire = l.len(4.5);
+    let fino = l.len(1.2).max(1.0);
+    let aire = l.len(6.5);
 
-    draw_rectangle_lines(o.x, o.y, w, h, gordo, paleta::TINTA);
-    // Un filete por fuera, separado: es lo que hace que parezca una orla
-    // impresa y no un rectangulo de programador.
+    draw_rectangle_lines(o.x, o.y, w, h, gordo, TINTA);
+    // El filete de oro por dentro, y otro de tinta por fuera, separado: es lo
+    // que hace que parezca una orla impresa y no un rectangulo de programador.
+    let d = gordo * 0.5;
+    draw_rectangle_lines(
+        o.x + d,
+        o.y + d,
+        w - d * 2.0,
+        h - d * 2.0,
+        fino * 1.6,
+        fade(METER_FULL, 0.42),
+    );
     draw_rectangle_lines(
         o.x - aire,
         o.y - aire,
         w + aire * 2.0,
         h + aire * 2.0,
-        fino,
-        fade(paleta::TINTA, 0.55),
+        fino * 1.6,
+        fade(TINTA, 0.70),
     );
-
-    // Las esquinas. Dos trazos en angulo por canto, hacia dentro.
-    let brazo = l.len(26.0);
-    for (cx, cy, sx, sy) in [
-        (o.x, o.y, 1.0, 1.0),
-        (o.x + w, o.y, -1.0, 1.0),
-        (o.x, o.y + h, 1.0, -1.0),
-        (o.x + w, o.y + h, -1.0, -1.0),
-    ] {
-        let d = l.len(9.0);
-        let (a, b) = (cx + sx * d, cy + sy * d);
-        draw_line(a, b, a + sx * brazo, b, fino * 2.0, paleta::TINTA);
-        draw_line(a, b, a, b + sy * brazo, fino * 2.0, paleta::TINTA);
+    // En cada esquina, un rombo de oro sobre el marco.
+    for c in [o, o + vec2(w, 0.0), o + vec2(0.0, h), o + vec2(w, h)] {
+        rombo(c, l.len(11.0), TINTA);
+        rombo(c, l.len(7.6), METER_FULL);
+        rombo(c, l.len(3.6), color_u8!(168, 40, 48, 255));
     }
 }
 
@@ -1281,7 +1460,7 @@ fn draw_trail(world: &World, l: &Layout) {
         let s = l.to_screen(point.pos.x, point.pos.y);
         let r = l.len(player::PLAYER_SPRITE_RADIUS * 0.8 * (1.0 - age));
         let color = if point.dashing { TRAIL_DASH } else { TRAIL };
-        draw_circle(s.x, s.y, r, fade(color, strength * 0.5));
+        luz::halo(s, r * 1.7, r * 1.7, fade(color, strength * 0.62));
     }
 }
 
@@ -1304,7 +1483,15 @@ fn draw_player(world: &World, alpha: f32, l: &Layout) {
 
     // El halo se queda: es lo que la separa del fondo cuando la pantalla se
     // llena. Lo que cambia es lo que hay dentro.
-    draw_circle(s.x, s.y, sprite_r * 2.2, fade(PLAYER_GLOW, body_alpha));
+    // Es el foco que la sigue: un charco de luz en el suelo, y ella dentro.
+    let foco = fade(PLAYER_GLOW, body_alpha);
+    luz::halo(
+        s + vec2(0.0, sprite_r * 1.6),
+        l.len(92.0),
+        l.len(40.0),
+        foco,
+    );
+    luz::halo(s, sprite_r * 4.2, sprite_r * 4.2, foco);
     // La elegancia sube con cada figura superada: la bailarina baila mejor
     // segun avanza el vals. Es solo cosmetico, pero de un vistazo dice por
     // donde vas. Antes subia por jefe caido; ahora que el baile es un jefe,

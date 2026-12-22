@@ -28,6 +28,7 @@ use vals_core::InputFrame;
 use crate::acciones::{Accion, Juego};
 use crate::glifos::{self, Boton};
 use crate::idioma::{Texto, tx};
+use crate::luz::{draw_circle, draw_circle_lines};
 use crate::paleta::{PAPEL, TINTA};
 use crate::protagonista::LAZO;
 

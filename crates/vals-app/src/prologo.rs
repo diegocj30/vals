@@ -38,9 +38,10 @@ use crate::escenarios::{circulo, linea, rect, tri};
 use crate::fuentes::{self, Cara};
 use crate::idioma::{Texto, nombre, tx, txf};
 use crate::libro::{self, Marcas};
+use crate::luz::{self, draw_circle, draw_circle_lines, draw_ellipse};
 use crate::music::Tema;
-use crate::paleta::{self, LUZ, ORO, PAPEL, PARED, TARIMA, TINTA, VETA};
-use crate::{cartela, glifos};
+use crate::paleta::{self, LUZ, ORO, PAPEL, PARED, TINTA};
+use crate::{cartela, carton, glifos};
 
 /// La luz del amanecer, que entra por los ventanales al final.
 const ALBA: Color = color_u8!(255, 160, 128, 255);
@@ -303,7 +304,7 @@ impl Prologo {
         let y = o.y + l.len(VISTA_H) + 26.0;
         let c = paleta::TINTA_TENUE;
         let n = format!("{} / {}", self.lamina + 1, self.laminas().len());
-        fuentes::texto(&n, o.x, y, 16.0, Cara::Cuerpo, c);
+        fuentes::texto(&n, o.x + 22.0, y, 16.0, Cara::Cuerpo, c);
         let (siguiente, saltar) = (tx(Texto::Siguiente), tx(Texto::SaltarHistoria));
         let ayuda = glifos::rellenar(
             "{}  {}      {}  {}",
@@ -314,7 +315,7 @@ impl Prologo {
                 &glifos::txt(saltar),
             ],
         );
-        glifos::derecha(&ayuda, o.x + l.len(VISTA_W), y, 16.0, c);
+        glifos::derecha(&ayuda, o.x + l.len(VISTA_W) - 22.0, y, 16.0, c);
     }
 }
 
@@ -588,41 +589,99 @@ fn bailarina(l: &Layout, ella: &Player, pies: Vec2, talla: f32, t: f32, cara: Op
     protagonista::dibujar(&pose, &gesto, centro, &ls, 1.0, false);
 }
 
-/// La tarima de una lamina, desde `y` hasta abajo, con sus vetas.
+/// La tarima de una lamina, desde `y` hasta abajo: tablas que se van al fondo,
+/// con la luz de la sala encima.
 fn tarima(l: &Layout, y: f32) {
-    rect(l, 0.0, y, VISTA_W, VISTA_H - y, TARIMA);
-    for k in 1..6 {
-        let v = y + (VISTA_H - y) * (k as f32 / 6.0).powf(1.6);
-        linea(l, (0.0, v), (VISTA_W, v), 1.2, VETA);
+    let o = l.to_screen(0.0, y);
+    let (w, h) = (l.len(VISTA_W), l.len(VISTA_H - y));
+    luz::degradado(
+        o.x,
+        o.y,
+        w,
+        h,
+        &[
+            (0.0, color_u8!(118, 66, 52, 255)),
+            (0.4, color_u8!(78, 42, 40, 255)),
+            (1.0, color_u8!(34, 19, 24, 255)),
+        ],
+    );
+    // El punto de fuga, muy por encima: las juntas se abren hacia delante.
+    let fuga = vec2(VISTA_W * 0.5, y - 210.0);
+    let k = (VISTA_H - fuga.y) / (y - fuga.y);
+    for i in -14..=14 {
+        let d = i as f32 * 42.0;
+        let tono = if i % 2 == 0 {
+            fade(TINTA, 0.16)
+        } else {
+            fade(LUZ, 0.035)
+        };
+        let p = |x: f32, y: f32| l.to_screen(x, y);
+        let (a, b) = (fuga.x + d, fuga.x + d + 42.0);
+        let (c, e) = (fuga.x + d * k, fuga.x + (d + 42.0) * k);
+        luz::cuad([p(a, y), p(b, y), p(e, VISTA_H), p(c, VISTA_H)], [tono; 4]);
+        linea(l, (a, y), (c, VISTA_H), 1.1, fade(TINTA, 0.45));
     }
+    luz::salpicar(o.x, o.y, w, h, fade(TINTA, 0.12), fade(TINTA, 0.42));
     linea(l, (0.0, y), (VISTA_W, y), 3.0, TINTA);
+}
+
+/// La sala vacia: la pared de seda a rayas, el telon recogido a los lados y la
+/// cortinilla de arriba. Era un fondo liso, y tres laminas pasan aqui.
+fn sala(l: &Layout, suelo: f32) {
+    let o = l.to_screen(0.0, 0.0);
+    let (w, h) = (l.len(VISTA_W), l.len(suelo));
+    luz::degradado(
+        o.x,
+        o.y,
+        w,
+        h,
+        &[
+            (0.0, color_u8!(38, 17, 32, 255)),
+            (1.0, color_u8!(92, 36, 50, 255)),
+        ],
+    );
+    for i in 0..16 {
+        rect(l, i as f32 * 60.0, 0.0, 30.0, suelo, fade(TINTA, 0.13));
+    }
+    let c = l.to_screen(VISTA_W * 0.5, suelo * 0.7);
+    luz::halo(c, l.len(460.0), l.len(280.0), color_u8!(255, 170, 110, 62));
+    luz::salpicar(o.x, o.y, w, h, fade(TINTA, 0.40), fade(TINTA, 0.10));
+    // El zocalo.
+    rect(
+        l,
+        0.0,
+        suelo - 26.0,
+        VISTA_W,
+        26.0,
+        color_u8!(58, 26, 34, 255),
+    );
+    linea(
+        l,
+        (0.0, suelo - 26.0),
+        (VISTA_W, suelo - 26.0),
+        1.6,
+        fade(ORO, 0.55),
+    );
+    let tela = color_u8!(150, 32, 44, 255);
+    escenarios::telon(l, -8.0, 74.0, suelo, 4, tela, 0.42);
+    escenarios::telon(l, VISTA_W + 8.0, VISTA_W - 74.0, suelo, 4, tela, 0.42);
+    escenarios::bambalina(&l.escalado(1.5), 8, 16.0, tela, ORO);
 }
 
 /// Un foco en el suelo y su cono de luz desde arriba.
 fn foco(l: &Layout, x: f32, suelo: f32, ancho: f32, brillo: f32) {
-    tri(
-        l,
-        (x - ancho * 0.25, 0.0),
-        (x + ancho * 0.25, 0.0),
-        (x + ancho, suelo),
-        fade(LUZ, 0.07 * brillo),
-    );
-    tri(
-        l,
-        (x - ancho * 0.25, 0.0),
-        (x - ancho, suelo),
-        (x + ancho, suelo),
-        fade(LUZ, 0.07 * brillo),
+    luz::haz(
+        l.to_screen(x, -20.0),
+        l.to_screen(x, suelo),
+        l.len(ancho * 0.22),
+        l.len(ancho),
+        fade(LUZ, 0.34 * brillo),
+        (1.0, 0.55),
     );
     let p = l.to_screen(x, suelo);
-    draw_ellipse(
-        p.x,
-        p.y,
-        l.len(ancho),
-        l.len(ancho * 0.18),
-        0.0,
-        fade(LUZ, 0.35 * brillo),
-    );
+    let (rx, ry) = (l.len(ancho), l.len(ancho * 0.18));
+    luz::halo(p, rx * 1.5, ry * 1.8, fade(LUZ, 0.50 * brillo));
+    draw_ellipse(p.x, p.y, rx, ry, 0.0, fade(LUZ, 0.26 * brillo));
 }
 
 /// El pulso de la musica de la sala en el segundo `s`.
@@ -675,12 +734,16 @@ fn el_salon(l: &Layout, s: f32, ella: &Player) {
 /// II. Las doce en el reloj del salon, y los cinco objetos despertandose uno
 /// detras de otro: de silueta a su tinta, con un respingo de muelle.
 fn medianoche(l: &Layout, s: f32) {
-    rect(l, 0.0, 0.0, VISTA_W, VISTA_H, PARED);
+    sala(l, 330.0);
     tarima(l, 330.0);
 
     // El reloj: la aguja de los minutos llega a las doce en el primer segundo.
     let (cx, cy, r) = (VISTA_W * 0.5, 82.0, 52.0);
-    circulo(l, cx, cy, r + 5.0, TINTA);
+    let p = l.to_screen(cx, cy);
+    luz::halo(p, l.len(r * 3.0), l.len(r * 3.0), fade(LUZ, 0.55));
+    circulo(l, cx, cy, r + 9.0, TINTA);
+    circulo(l, cx, cy, r + 6.5, ORO);
+    circulo(l, cx, cy, r + 2.0, TINTA);
     circulo(l, cx, cy, r, PAPEL);
     for h in 0..12 {
         let a = h as f32 / 12.0 * std::f32::consts::TAU;
@@ -750,14 +813,14 @@ fn ciudades(l: &Layout, s: f32) {
         draw_rectangle(p.x, p.y, w, cinta, TINTA);
         let tam = l.len(22.0);
         let y = p.y + cinta * 0.5 + tam * 0.3;
-        fuentes::centrado(nombre(ciudad), p.x + w * 0.5, y, tam, Cara::Titulo, PAPEL);
+        carton::gordo(nombre(ciudad), p.x + w * 0.5, y, tam, l.len(0.5), PAPEL);
     }
 }
 
 /// IV. Ella sola en el foco, crecida, con las fichas de baile dando vueltas
 /// alrededor: la que va a por la musica.
 fn ella_sola(l: &Layout, s: f32, ella: &Player) {
-    rect(l, 0.0, 0.0, VISTA_W, VISTA_H, PARED);
+    sala(l, 360.0);
     tarima(l, 360.0);
     let suelo = 408.0;
     foco(l, VISTA_W * 0.5, suelo, 160.0, 1.0);
@@ -858,7 +921,7 @@ fn hoja(l: &Layout, y: f32) {
 
     let cx = l.to_screen(VISTA_W * 0.5, 0.0).x;
     let titulo = l.to_screen(0.0, y).y;
-    fuentes::centrado("VALS", cx, titulo, l.len(52.0), Cara::Titulo, TINTA);
+    carton::gordo("VALS", cx, titulo, l.len(54.0), l.len(1.5), TINTA);
     let ry = l.to_screen(0.0, y + 20.0).y;
     let media = l.len(150.0);
     draw_line(cx - media, ry, cx + media, ry, 1.5, TINTA);
@@ -918,7 +981,7 @@ fn de_vuelta(l: &Layout, s: f32, ella: &Player) {
 /// pero cada uno en su sitio: se le enciende el foco, se pone a tocar y le
 /// salen corcheas de su tinta. Uno detras de otro, hasta que suenan todos.
 fn la_musica_vuelve(l: &Layout, s: f32) {
-    rect(l, 0.0, 0.0, VISTA_W, VISTA_H, PARED);
+    sala(l, 330.0);
     tarima(l, 330.0);
     for baile in 0..CIUDADES.len() {
         let empieza = 0.5 + 0.55 * baile as f32;
@@ -1074,14 +1137,7 @@ fn intertitulo(l: &Layout, textos: &[Texto; 3], s: f32) {
     let y = |u: f32| l.to_screen(0.0, u).y;
     let [titulo, una, otra] = textos.map(tx);
     let claro = fade(draw::TITLE, a);
-    fuentes::centrado(
-        titulo,
-        cx,
-        y(466.0),
-        l.len(30.0),
-        Cara::Titulo,
-        fade(ORO, a),
-    );
+    carton::gordo(titulo, cx, y(467.0), l.len(31.0), l.len(0.55), fade(ORO, a));
     fuentes::centrado(una, cx, y(494.0), l.len(18.0), Cara::Cuerpo, claro);
     fuentes::centrado(otra, cx, y(518.0), l.len(18.0), Cara::Cuerpo, claro);
 }

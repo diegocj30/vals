@@ -21,7 +21,10 @@ use vals_core::{ARENA_H, ARENA_W};
 
 use crate::draw::Layout;
 use crate::escenarios;
+use crate::luz;
+use crate::luz::draw_circle;
 use crate::music::{self, Tema};
+use crate::suelos;
 
 /// Altura del horizonte. Por encima esta el decorado; por debajo, la tarima.
 ///
@@ -30,30 +33,11 @@ use crate::music::{self, Tema};
 /// ser lo bastante alta como para que se vea **detras del jefe**, que es donde
 /// Cuphead pone el suyo.
 const HORIZONTE: f32 = ARENA_H * 0.30;
-/// Lo que se estrecha la tarima al fondo.
-const FONDO: f32 = 0.34;
-/// Vetas de la tarima, por eje.
-const VETAS: usize = 11;
-/// Focos en el suelo.
-const FOCOS: usize = 3;
-
 // Los colores salen de `paleta`: la sala es madera y luz de bombilla, no un
 // vectorial azul. Sigue siendo oscura porque las balas tienen que brillar
 // encima, pero deja de ser fria, que es lo que la hacia parecer el espacio.
-use crate::paleta::{LUZ, ORO, PARED, TARIMA, VETA};
+use crate::paleta::{ORO, PARED};
 const SOMBRA: Color = color_u8!(10, 5, 6, 255);
-
-/// Lleva un punto del suelo a la pantalla.
-///
-/// `d` es la profundidad: 0 al fondo, 1 delante. Es la misma idea que el
-/// `suelo()` de la pista, pero con su propio horizonte, porque aqui la pared
-/// tiene que caber arriba y el jefe se planta justo delante de ella.
-fn suelo(l: &Layout, x: f32, d: f32) -> Vec2 {
-    let t = d.clamp(0.0, 1.0).powf(1.5);
-    let ancho = FONDO + (1.0 - FONDO) * t;
-    let px = ARENA_W * 0.5 + (x - ARENA_W * 0.5) * ancho;
-    l.to_screen(px, HORIZONTE + (ARENA_H - HORIZONTE) * t)
-}
 
 /// Cuanto falta para el proximo tiempo y si el que acaba de sonar era el uno.
 ///
@@ -81,85 +65,13 @@ pub fn dibujar(l: &Layout, baile: usize, tema: Tema, t: f32) {
     draw_rectangle(o.x, o.y, l.len(ARENA_W), l.len(ARENA_H), PARED);
 
     escenarios::dibujar(l, baile, HORIZONTE, t, brillo);
-    horizonte(l, brillo);
-    tarima(l);
-    focos(l, t, brillo);
+    suelos::dibujar(l, baile, HORIZONTE, t, brillo);
     // La lampara es de un salon de Viena: en un arrabal o en el Moulin Rouge
     // no pinta nada.
     if baile == 0 {
         lampara(l, brillo);
     }
     vineta(l);
-}
-
-/// El resplandor del horizonte, que separa el decorado del suelo sin tener
-/// que dibujar un zocalo.
-fn horizonte(l: &Layout, brillo: f32) {
-    let o = l.to_screen(0.0, 0.0);
-    let alto = l.len(HORIZONTE);
-
-    // Un degradado a mano: cuatro franjas bastan a esta altura, y evitan tener
-    // que montar un shader para el fondo.
-    for i in 0..4 {
-        let f = i as f32 / 4.0;
-        let y = o.y + alto * (0.70 + 0.30 * f);
-        let h = alto * 0.30 / 4.0 + 1.0;
-        draw_rectangle(
-            o.x,
-            y,
-            l.len(ARENA_W),
-            h,
-            fade(LUZ, (0.020 + 0.030 * f) * (1.0 + brillo * 0.8)),
-        );
-    }
-}
-
-/// La tarima: un trapecio con vetas que convergen al fondo.
-fn tarima(l: &Layout) {
-    let (fi, fd) = (suelo(l, 0.0, 0.0), suelo(l, ARENA_W, 0.0));
-    let (ci, cd) = (suelo(l, 0.0, 1.0), suelo(l, ARENA_W, 1.0));
-    draw_triangle(fi, fd, cd, TARIMA);
-    draw_triangle(fi, cd, ci, TARIMA);
-
-    for i in 0..=VETAS {
-        let f = i as f32 / VETAS as f32;
-        // A lo ancho: se juntan solas hacia el fondo, porque la perspectiva ya
-        // esta en `suelo`.
-        let (a, b) = (suelo(l, 0.0, f), suelo(l, ARENA_W, f));
-        draw_line(a.x, a.y, b.x, b.y, 1.0, fade(VETA, 0.30 + f * 0.45));
-        // Y a lo largo, que son las que apuntan al horizonte.
-        let x = ARENA_W * f;
-        let (a, b) = (suelo(l, x, 0.0), suelo(l, x, 1.0));
-        draw_line(a.x, a.y, b.x, b.y, 1.0, fade(VETA, 0.42));
-    }
-}
-
-/// Los focos del suelo. Laten con el compas.
-fn focos(l: &Layout, t: f32, brillo: f32) {
-    for i in 0..FOCOS {
-        let f = (i as f32 + 0.5) / FOCOS as f32;
-        // Se pasean despacio, cada uno a su ritmo, para que la sala no parezca
-        // una foto.
-        let (vaiven, _) = sin_cos(t * 0.006 + i as f32 * 2.1);
-        let x = ARENA_W * (f + vaiven * 0.10);
-        let d = 0.34 + 0.30 * (i as f32 - 1.0).abs();
-        let c = suelo(l, x, d);
-        let (borde, _) = (suelo(l, x + 150.0, d), 0);
-        let rx = (borde.x - c.x).abs();
-        let ry = rx * 0.34;
-        // Tres elipses concentricas hacen un charco de luz con borde suave sin
-        // gradiente de verdad.
-        for (k, a) in [(1.0, 0.030), (0.66, 0.030), (0.36, 0.035)] {
-            draw_ellipse(
-                c.x,
-                c.y,
-                rx * k,
-                ry * k,
-                0.0,
-                fade(LUZ, a * (1.0 + brillo * 1.6)),
-            );
-        }
-    }
 }
 
 /// La lampara: anillos concentricos colgando del techo, con lagrimas.
@@ -196,17 +108,7 @@ fn lampara(l: &Layout, brillo: f32) {
 /// vaya al centro, y en una pantalla llena de balas ayuda de verdad.
 fn vineta(l: &Layout) {
     let o = l.to_screen(0.0, 0.0);
-    let (w, h) = (l.len(ARENA_W), l.len(ARENA_H));
-    let grosor = l.len(34.0);
-    for i in 0..5 {
-        let f = (5 - i) as f32 / 5.0;
-        let g = grosor * (i + 1) as f32 / 5.0;
-        let a = 0.055 * f;
-        draw_rectangle(o.x, o.y, w, g, fade(SOMBRA, a));
-        draw_rectangle(o.x, o.y + h - g, w, g, fade(SOMBRA, a));
-        draw_rectangle(o.x, o.y, g, h, fade(SOMBRA, a));
-        draw_rectangle(o.x + w - g, o.y, g, h, fade(SOMBRA, a));
-    }
+    luz::vineta(o.x, o.y, l.len(ARENA_W), l.len(ARENA_H), SOMBRA, 0.62);
 }
 
 fn fade(c: Color, a: f32) -> Color {

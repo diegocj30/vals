@@ -31,11 +31,13 @@ use vals_core::paseo::{
 };
 use vals_core::rng::Pcg32;
 
+use crate::ambiente;
 use crate::calle::{HUESO, ROSA, VENTANA, acera, camara, con_tinta, draw_rect_lines, mezcla};
 use crate::draw::{Layout, fade};
 use crate::escenarios::{Instrumento, arco, circulo, linea, musico, rect, tri};
 use crate::fuentes::{self, Cara};
 use crate::idioma::nombre;
+use crate::luz::{draw_circle_lines, draw_ellipse};
 use crate::paleta::{LUZ, ORO, TINTA};
 
 /// El agua del Riachuelo: verde de aceite, mas turbia que el canal de Viena.
@@ -92,7 +94,9 @@ pub(crate) fn fondo(
 ) {
     cielo(l, pulso);
     puerto(&capa(0.12), cam * 0.12, t);
+    ambiente::bruma(l, 90.0, 330.0, color_u8!(198, 92, 72, 255), 0.44);
     conventillos(&capa(0.4), cam * 0.4, pulso, t);
+    ambiente::bruma(l, 330.0, 450.0, color_u8!(34, 16, 32, 255), 0.42);
     calle_del_tranvia(&capa(0.7), cam * 0.7, pulso, t);
     farolas(p, &capa(1.0), cam, pulso);
 }
@@ -121,20 +125,27 @@ pub(crate) fn calle(
 /// El cielo del atardecer y la luna. Quietos: estan tan
 /// lejos que moverlos seria mentir.
 fn cielo(l: &Layout, pulso: f32) {
-    let alto = 400.0 / CIELO.len() as f32;
-    for (i, c) in CIELO.into_iter().enumerate() {
-        rect(l, 0.0, alto * i as f32, VISTA_W, alto + 1.0, c);
-    }
-    rect(l, 0.0, 400.0, VISTA_W, 140.0, CIELO[5]);
-    let mut rng = Pcg32::new(0xB0CA_7A60);
-    for _ in 0..26 {
-        let (x, y) = (rng.next_f32() * VISTA_W, rng.next_f32() * 150.0);
-        let brillo = 0.3 + 0.6 * rng.next_f32();
-        circulo(l, x, y, 1.1, fade(LUNA, brillo * (0.6 + 0.4 * pulso)));
-    }
+    let paradas = [
+        (0.0, color_u8!(20, 11, 34, 255)),
+        (0.26, color_u8!(58, 26, 56, 255)),
+        (0.46, color_u8!(130, 48, 62, 255)),
+        (0.60, color_u8!(206, 96, 62, 255)),
+        (1.0, color_u8!(222, 132, 82, 255)),
+    ];
+    ambiente::cielo(l, &paradas, 0xB0CA_7A60, 54, pulso);
     // Una luna enorme, que es la mitad de un tango.
-    circulo(l, 250.0, 120.0, 70.0, fade(LUNA, 0.07));
-    circulo(l, 250.0, 120.0, 48.0, LUNA);
+    ambiente::astro(l, 250.0, 124.0, 52.0, LUNA, color_u8!(255, 176, 112, 255));
+    ambiente::nubes(
+        l,
+        &[
+            (310.0, 150.0, 120.0),
+            (150.0, 98.0, 80.0),
+            (690.0, 176.0, 150.0),
+            (860.0, 110.0, 90.0),
+        ],
+        color_u8!(84, 36, 58, 225),
+        color_u8!(244, 146, 98, 140),
+    );
 }
 
 /// El puerto, en una sola tinta: galpones de diente de sierra, gruas, un
@@ -320,7 +331,7 @@ fn conventillos(l: &Layout, desde: f32, pulso: f32, t: f32) {
         }
 
         // La pared: el color y las ondas de la chapa, en tinta aguada.
-        rect(l, x0, techo, w, SUELO_Y - techo, color);
+        ambiente::pared(l, x0, techo, w, SUELO_Y - techo, color);
         let mut x = x0 + 5.0;
         while x < x0 + w {
             linea(l, (x, techo), (x, SUELO_Y), 1.0, fade(TINTA, 0.28));
@@ -342,7 +353,7 @@ fn conventillos(l: &Layout, desde: f32, pulso: f32, t: f32) {
             } else {
                 NOCHE
             };
-            rect(l, vx - vw * 0.5, arriba, vw, vh, cristal);
+            ambiente::cristal(l, vx - vw * 0.5, arriba, vw, vh, cristal);
             // Las hojas de la persiana, abiertas hacia fuera.
             for lado in [-1.0, 1.0] {
                 let px = vx + lado * (vw * 0.5 + 7.0);
@@ -598,13 +609,7 @@ fn farolas(p: &Paseo, l: &Layout, cam: f32, pulso: f32) {
     while x < cam + VISTA_W + CADA {
         if p.def.hay_suelo(x) && x < p.def.puerta - 280.0 {
             let arriba = 300.0;
-            tri(
-                l,
-                (x - 8.0, arriba + 14.0),
-                (x - 100.0, SUELO_Y),
-                (x + 100.0, SUELO_Y),
-                fade(LUZ, 0.06 + 0.07 * pulso),
-            );
+            ambiente::luz_de_farola(l, x, arriba + 2.0, SUELO_Y, 104.0, pulso);
             rect(l, x - 3.0, arriba, 6.0, SUELO_Y - arriba, TINTA);
             rect(l, x - 9.0, SUELO_Y - 18.0, 18.0, 18.0, TINTA);
             rect(l, x - 6.0, arriba + 40.0, 12.0, 5.0, TINTA);

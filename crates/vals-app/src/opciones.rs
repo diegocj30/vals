@@ -21,6 +21,7 @@ use vals_core::Dificultad;
 use crate::acciones::{
     Accion, Controles, Dispositivo, Entrada, Juego, Nombres, bit_boton, bit_tecla,
 };
+use crate::carton;
 use crate::draw::fade;
 use crate::fuentes::{self, Cara};
 use crate::glifos::{self, Trozo, txg, txt};
@@ -530,7 +531,7 @@ impl Carta {
         };
         let titulo = tx(titulo);
         let ty = y0 + 62.0 * u;
-        fuentes::centrado(titulo, cx, ty, 40.0 * u, Cara::Titulo, TINTA);
+        carton::gordo(titulo, cx, ty, 40.0 * u, 0.9 * u, TINTA);
         let ry = ty + 16.0 * u;
         let media = w * 0.3;
         draw_line(cx - media, ry, cx - 10.0 * u, ry, 1.5 * u, TINTA);

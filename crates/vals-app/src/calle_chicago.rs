@@ -30,23 +30,16 @@ use vals_core::paseo::{
 };
 use vals_core::rng::Pcg32;
 
+use crate::ambiente;
 use crate::calle::{HUESO, ROSA, camara, con_tinta};
 use crate::draw::{Layout, fade};
 use crate::escenarios::{Instrumento, arco, circulo, linea, musico, rect, tri};
 use crate::fuentes::{self, Cara};
 use crate::idioma::{Texto, nombre, tx};
+use crate::luz::{self, draw_circle_lines, draw_ellipse};
 use crate::paleta::{LUZ, ORO, TINTA};
 use crate::skeleton;
 
-// La noche del club: verde botella, no azul de Prusia. Y un horizonte que
-// clarea hacia el ambar, que es lo que hace una ciudad con luz electrica.
-const CIELO: [Color; 5] = [
-    color_u8!(10, 20, 24, 255),
-    color_u8!(13, 28, 31, 255),
-    color_u8!(18, 38, 40, 255),
-    color_u8!(28, 52, 50, 255),
-    color_u8!(52, 70, 56, 255),
-];
 const LUNA: Color = color_u8!(236, 222, 170, 255);
 /// La ciudad lejana, una sola tinta plana y mas oscura que el cielo.
 const LEJOS: Color = color_u8!(11, 23, 26, 255);
@@ -128,7 +121,11 @@ fn tejado_debajo(p: &Paseo, i: usize) -> Option<f32> {
 /// Un rectangulo con su contorno de tinta.
 fn caja(l: &Layout, x: f32, y: f32, w: f32, h: f32, c: Color, g: f32) {
     rect(l, x - g, y - g, w + 2.0 * g, h + 2.0 * g, TINTA);
-    rect(l, x, y, w, h, c);
+    if c == APAGADA || (c.r > 0.85 && c.b < 0.60) {
+        ambiente::cristal(l, x, y, w, h, c);
+    } else {
+        rect(l, x, y, w, h, c);
+    }
 }
 
 /// Una fila de bombillas que corren: una de cada tres encendida, y el patron
@@ -149,7 +146,8 @@ fn bombillas(l: &Layout, a: (f32, f32), b: (f32, f32), n: usize, t: f32, r: f32)
             color_u8!(110, 86, 44, 255)
         };
         if encendida {
-            circulo(l, x, y, r * 2.2, fade(LUZ, 0.18));
+            let (c, r) = (l.to_screen(x, y), l.len(r * 6.0));
+            luz::halo(c, r, r, fade(LUZ, 0.50));
         }
         circulo(l, x, y, r + 1.4, TINTA);
         circulo(l, x, y, r, c);
@@ -171,8 +169,11 @@ pub fn fondo(p: &Paseo, l: &Layout, capa: &dyn Fn(f32) -> Layout, cam: f32, puls
     let t = p.tick as f32;
     cielo(l, t, pulso);
     silueta(&capa(0.15), cam * 0.15, pulso);
+    ambiente::bruma(l, 80.0, 330.0, color_u8!(126, 138, 88, 255), 0.42);
     torres(&capa(0.30), cam * 0.30, t, pulso);
+    ambiente::bruma(l, 130.0, 400.0, color_u8!(52, 88, 76, 255), 0.44);
     ladrillo(&capa(0.50), cam * 0.50, pulso);
+    ambiente::bruma(l, 250.0, 460.0, color_u8!(8, 16, 18, 255), 0.42);
     let calle = capa(1.0);
     vacio(p, &calle, cam, t);
     pegado_a_la_acera(p, &calle, cam, t, pulso);
@@ -181,41 +182,41 @@ pub fn fondo(p: &Paseo, l: &Layout, capa: &dyn Fn(f32) -> Layout, cam: f32, puls
 /// El cielo, la luna y los reflectores. Los reflectores son de estreno de
 /// cine, y giran: es el verbo del charleston puesto en el cielo.
 fn cielo(l: &Layout, t: f32, pulso: f32) {
-    let alto = VISTA_H / CIELO.len() as f32;
-    for (i, c) in CIELO.into_iter().enumerate() {
-        rect(l, 0.0, alto * i as f32, VISTA_W, alto + 1.0, c);
-    }
-    let mut rng = Pcg32::new(0x0C41_CA60);
-    for _ in 0..26 {
-        let (x, y) = (rng.next_f32() * VISTA_W, rng.next_f32() * 200.0);
-        let brillo = 0.3 + 0.5 * rng.next_f32();
-        circulo(l, x, y, 1.1, fade(HUESO, brillo * (0.6 + 0.4 * pulso)));
-    }
-    circulo(l, 170.0, 92.0, 52.0, fade(LUNA, 0.07));
-    circulo(l, 170.0, 92.0, 32.0, LUNA);
-    // La luna de un cartel: una media sombra, no crateres.
-    circulo(
-        l,
-        182.0,
-        86.0,
-        27.0,
-        fade(color_u8!(210, 190, 132, 255), 0.5),
-    );
-
+    // La noche del club: verde botella, no azul de Prusia. Y un horizonte que
+    // clarea hacia el ambar, que es lo que hace una ciudad con luz electrica.
+    let paradas = [
+        (0.0, color_u8!(6, 14, 20, 255)),
+        (0.28, color_u8!(14, 40, 46, 255)),
+        (0.48, color_u8!(38, 84, 78, 255)),
+        (0.62, color_u8!(122, 138, 92, 255)),
+        (1.0, color_u8!(172, 142, 82, 255)),
+    ];
+    ambiente::cielo(l, &paradas, 0x0C41_CA60, 48, pulso);
+    // Los reflectores, por detras de la luna.
     for (k, bx) in [(0.0_f32, 300.0_f32), (1.0, 700.0)] {
         let a = -PI * 0.5 + 0.5 * (t * 0.011 + k * 2.3).sin();
-        let (s0, c0) = sin_cos(a - 0.035);
-        let (s1, c1) = sin_cos(a + 0.035);
-        let (x0, y0) = (bx, 330.0);
+        let (s, c) = sin_cos(a);
         let r = 700.0;
-        tri(
-            l,
-            (x0, y0),
-            (x0 + c0 * r, y0 + s0 * r),
-            (x0 + c1 * r, y0 + s1 * r),
-            fade(LUZ, 0.07 + 0.03 * pulso),
+        luz::haz(
+            l.to_screen(bx, 330.0),
+            l.to_screen(bx + c * r, 330.0 + s * r),
+            l.len(5.0),
+            l.len(46.0),
+            fade(LUZ, 0.34 + 0.14 * pulso),
+            (1.0, 0.0),
         );
     }
+    ambiente::astro(l, 170.0, 96.0, 35.0, LUNA, color_u8!(150, 206, 176, 255));
+    ambiente::nubes(
+        l,
+        &[
+            (230.0, 128.0, 90.0),
+            (600.0, 84.0, 110.0),
+            (850.0, 160.0, 120.0),
+        ],
+        color_u8!(18, 46, 50, 220),
+        color_u8!(150, 184, 140, 110),
+    );
 }
 
 /// Un rascacielos escalonado: cada cuerpo, mas estrecho que el de debajo.
@@ -399,7 +400,7 @@ fn ladrillo(l: &Layout, desde: f32, pulso: f32) {
         let mut rng = Pcg32::new(0x1AD_2111 + k as u64);
         let techo = 200.0 + rng.next_f32() * 90.0;
         let w = VANO - 18.0 - rng.next_f32() * 30.0;
-        rect(l, x0, techo, w, SUELO_Y - techo, FONDO_LADRILLO);
+        ambiente::pared(l, x0, techo, w, SUELO_Y - techo, FONDO_LADRILLO);
         rect(l, x0 - 4.0, techo - 8.0, w + 8.0, 8.0, DECO_CLARO);
         linea(
             l,
@@ -419,7 +420,7 @@ fn ladrillo(l: &Layout, desde: f32, pulso: f32) {
                 } else {
                     APAGADA
                 };
-                rect(l, x, y, 16.0, 22.0, c);
+                ambiente::cristal(l, x, y, 16.0, 22.0, c);
                 x += 30.0;
             }
             y += 40.0;
@@ -552,7 +553,7 @@ fn bloques(p: &Paseo) -> Vec<(f32, f32, f32)> {
 /// encendida detras de cada rellano.
 fn bloque(l: &Layout, a: f32, b: f32, arriba: f32, pulso: f32) {
     let techo = arriba - 90.0;
-    rect(l, a, techo, b - a, SUELO_Y - techo, LADRILLO_OSCURO);
+    ambiente::pared(l, a, techo, b - a, SUELO_Y - techo, LADRILLO_OSCURO);
     // Hiladas de ladrillo, finas: textura, no dibujo.
     let mut y = techo + 14.0;
     while y < SUELO_Y {
@@ -586,7 +587,7 @@ fn bloque(l: &Layout, a: f32, b: f32, arriba: f32, pulso: f32) {
 /// ve, y dice donde estas antes de que pase nada.
 fn teatro(l: &Layout, x: f32, t: f32, pulso: f32) {
     let (w, techo) = (480.0, 110.0);
-    rect(l, x, techo, w, SUELO_Y - techo, LADRILLO);
+    ambiente::pared(l, x, techo, w, SUELO_Y - techo, LADRILLO);
     // Pilastras Deco en oro viejo.
     for i in 0..5 {
         let px = x + 20.0 + i as f32 * (w - 40.0) / 4.0;
@@ -776,13 +777,7 @@ fn farolas(p: &Paseo, l: &Layout, cam: f32, pulso: f32) {
                 .any(|pl| x > pl.x - 40.0 && x < pl.x + pl.ancho + 40.0);
         if p.def.hay_suelo(x) && libre && x < p.def.puerta - 300.0 {
             let arriba = 330.0;
-            tri(
-                l,
-                (x, arriba),
-                (x - 80.0, SUELO_Y),
-                (x + 80.0, SUELO_Y),
-                fade(LUZ, 0.05 + 0.05 * pulso),
-            );
+            ambiente::luz_de_farola(l, x, arriba, SUELO_Y, 92.0, pulso);
             rect(l, x - 3.0, arriba, 6.0, SUELO_Y - arriba, TINTA);
             rect(l, x - 8.0, SUELO_Y - 16.0, 16.0, 16.0, TINTA);
             linea(

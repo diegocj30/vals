@@ -375,15 +375,18 @@ void main() {
         anillo = smoothstep(0.055, 0.0, abs(d - rr)) * (0.35 + 0.45 * u_pulse);
     }
 
-    float a = clamp(silueta + halo * 0.28 + anillo, 0.0, 1.0) * v_color.a;
+    float a = clamp(silueta + halo * 0.42 + anillo, 0.0, 1.0) * v_color.a;
 
-    // El realce se queda en un punto blanco pequeno en el centro, y no se
-    // aplica al conjunto. Realzar con el halo entero —que es maximo justo en
-    // el centro— lavaba la bala a blanco y borraba su color, que con la
-    // pantalla llena es la unica pista de que tipo viene.
-    float centro = smoothstep(borde * 0.5, 0.0, d) * 0.6;
+    // El cuerpo es una cuenta de cristal: se oscurece hacia el canto de abajo
+    // y coge un brillo arriba a la izquierda. El realce es pequeno a proposito:
+    // con el halo entero la bala se lavaba a blanco y perdia su color, que con
+    // la pantalla llena es la unica pista de que tipo viene.
+    vec2 q = v_uv / borde;
+    float volumen = clamp(0.5 - 0.5 * dot(q, vec2(0.42, 0.62)), 0.0, 1.0);
+    float brillo = smoothstep(0.62, 0.0, length(q + vec2(0.24, 0.30)));
+    vec3 cuerpo = v_color.rgb * mix(0.80, 1.18, volumen) + vec3(brillo * 0.70);
     vec3 tinta = vec3(0.10, 0.07, 0.08);
-    vec3 dentro = mix(tinta, v_color.rgb + vec3(centro), nucleo);
+    vec3 dentro = mix(tinta, cuerpo, nucleo);
     // Fuera de la silueta solo queda el halo, y el halo es del color de la
     // bala, no de la tinta.
     vec3 rgb = clamp(mix(v_color.rgb, dentro, silueta) + vec3(anillo * 0.5), 0.0, 1.0);

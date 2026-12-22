@@ -12,6 +12,7 @@ use vals_core::replay::{GOLDEN_REPLAY, Replay};
 use vals_core::{DT, Events, InputFrame, MAX_BULLETS, Mode, Recorder, World, nota};
 
 mod acciones;
+mod ambiente;
 mod audio;
 mod bailarines;
 mod bullet_renderer;
@@ -22,6 +23,7 @@ mod calle_montmartre;
 mod calle_triana;
 mod calle_viena;
 mod cartela;
+mod carton;
 mod draw;
 mod escenarios;
 mod fuentes;
@@ -31,6 +33,7 @@ mod hot;
 mod idioma;
 mod jefes;
 mod libro;
+mod luz;
 mod mando;
 mod mapa;
 mod modista;
@@ -40,12 +43,14 @@ mod ovacion;
 mod paleta;
 mod particulas;
 mod pelicula;
+mod portada;
 mod prologo;
 mod protagonista;
 mod replay_io;
 mod salon;
 mod skeleton;
 mod stats;
+mod suelos;
 mod tactil;
 mod trazo;
 mod zumo;
@@ -144,6 +149,9 @@ fn window_conf() -> Conf {
         window_width: 1100,
         window_height: 860,
         high_dpi: true,
+        // Cuatro muestras por pixel: sin esto la tinta tenia dientes de sierra
+        // en nativo. En web el navegador ya lo hace solo.
+        sample_count: 4,
         ..Default::default()
     }
 }
@@ -235,6 +243,7 @@ async fn main() {
     }
     // Antes de dibujar nada: las tres formas de arrancar escriben texto.
     fuentes::cargar();
+    luz::cargar();
     match parse_mode() {
         Arranque::Game => run_game().await,
         Arranque::Bench { target, frames } => run_bench(target, frames).await,
@@ -667,7 +676,8 @@ async fn run_game() {
                             nombre(&def.subtitulo),
                             nombre(Tema::de(jefe, 0).titulo()),
                         )
-                        .con_lema(prologo::lema_del_paseo(jefe)),
+                        .con_lema(prologo::lema_del_paseo(jefe))
+                        .en_tinta(jefe),
                     );
                 } else {
                     escena = Escena::Combate;
@@ -1105,10 +1115,10 @@ async fn run_game() {
                 chispas.reaccionar(&eventos, &world);
                 zumo.reaccionar(&eventos);
                 if eventos.phase_changed && !world.boss.defeated {
-                    cartela = Some(Cartela::figura(
-                        nombre(world.boss.phase_name()),
-                        world.boss.phase,
-                    ));
+                    cartela = Some(
+                        Cartela::figura(nombre(world.boss.phase_name()), world.boss.phase)
+                            .en_tinta(world.baile),
+                    );
                 }
             }
             (Escena::Paseo, _) => {
@@ -1284,7 +1294,7 @@ async fn run_game() {
                 draw::fantasma(&world, donde, (get_time() - cuando) as f32, &layout);
             }
             if escena == Escena::Menu {
-                draw::menu(&layout, mostrado, intentos, &n);
+                portada::dibujar(&layout, mostrado, intentos, &n);
                 let la_noche = prologo::linea_de_la_noche(&pista, &progreso.marcas);
                 zonas.extend(prologo::en_el_menu(
                     &layout,
@@ -1411,7 +1421,8 @@ fn presentar(world: &World) -> Cartela {
         nombre(world.boss.phase_name()),
         nombre(Tema::de(world.baile, 0).titulo()),
     )
-    .con_lema(prologo::lema_del_baile(world.baile));
+    .con_lema(prologo::lema_del_baile(world.baile))
+    .en_tinta(world.baile);
     // La letra de lo que saldra en mitad del baile, ahora que el telon esta
     // cerrado (ver `cartela::precalentar`).
     let figuras = (0..)

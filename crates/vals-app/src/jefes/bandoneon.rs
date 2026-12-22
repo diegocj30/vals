@@ -25,6 +25,7 @@ use macroquad::prelude::*;
 use super::{Escena, bote, suave, tramo};
 use crate::bailarines;
 use crate::draw::fade;
+use crate::luz::{draw_circle, draw_ellipse};
 use crate::music::{self, Tema};
 use crate::paleta::{ORO, TINTA};
 

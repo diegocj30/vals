@@ -17,11 +17,13 @@ use vals_core::equipo::{Amuleto, Tiro};
 
 use crate::acciones::{Accion, Entrada, Nombres};
 use crate::audio::Sfx;
+use crate::carton;
 use crate::draw::{Layout, fade, paspartu};
 use crate::fuentes::{self, Cara};
 use crate::glifos;
 use crate::guardado::Guardado;
 use crate::idioma::{Texto, tx, txf};
+use crate::luz::{self, draw_circle, draw_circle_lines, draw_ellipse, draw_ellipse_lines};
 use crate::paleta::{LUZ, ORO, PAPEL, TINTA, TINTA_TENUE};
 use crate::protagonista;
 use vals_core::{ARENA_H, ARENA_W};
@@ -237,7 +239,13 @@ impl Modista {
         let t = get_time() as f32;
         clear_background(PAPEL);
         let o = l.to_screen(0.0, 0.0);
-        draw_rectangle(o.x, o.y, l.len(ARENA_W), l.len(ARENA_H), FACHADA);
+        let (w, h) = (l.len(ARENA_W), l.len(ARENA_H));
+        let (alto, bajo) = (
+            luz::mezcla(FACHADA, WHITE, 0.07),
+            luz::mezcla(FACHADA, TINTA, 0.45),
+        );
+        luz::degradado(o.x, o.y, w, h, &[(0.0, alto), (0.45, FACHADA), (1.0, bajo)]);
+        luz::salpicar(o.x, o.y, w, h, fade(TINTA, 0.10), fade(TINTA, 0.40));
         // El filete de oro de la fachada, por dentro del marco.
         let p = |x: f32, y: f32| l.to_screen(x, y);
         let a = p(14.0, 14.0);
@@ -284,7 +292,7 @@ impl Modista {
         {
             let x = sitio(c, 0).x;
             let s = p(x + 144.0, 372.0);
-            fuentes::centrado(titulo, s.x, s.y, l.len(20.0), Cara::Titulo, ORO);
+            carton::gordo(titulo, s.x, s.y, l.len(21.0), l.len(0.45), ORO);
             let (i, d) = (p(x + 20.0, 380.0), p(x + 268.0, 380.0));
             draw_line(i.x, i.y, d.x, d.y, l.len(1.0), fade(ORO, 0.6));
             for (f, art) in CATALOGO[c].iter().enumerate() {
@@ -351,16 +359,9 @@ fn rotulo(l: &Layout) {
         fade(ORO, 0.6),
     );
     let c = p(320.0, 86.0);
-    for (dx, color) in [(l.len(2.0), CARMIN), (0.0, ORO)] {
-        fuentes::centrado(
-            tx(Texto::RotuloModista),
-            c.x + dx,
-            c.y + dx,
-            l.len(56.0),
-            Cara::Titulo,
-            color,
-        );
-    }
+    let texto = tx(Texto::RotuloModista);
+    let tam = carton::a_medida(texto, l.len(60.0), l.len(520.0), Cara::Titulo);
+    carton::rotulo(texto, c.x, c.y, tam, CARMIN, 1.0);
     let c = p(320.0, 110.0);
     fuentes::centrado(
         tx(Texto::AltaCostura),
@@ -385,7 +386,10 @@ fn toldo(l: &Layout, t: f32) {
         let x = 30.0 + i as f32 * ancho;
         let color = if i % 2 == 0 { PAPEL } else { CARMIN };
         let s = l.to_screen(x, y0);
-        draw_rectangle(s.x, s.y, l.len(ancho), l.len(y1 - y0), color);
+        // Con caida: la lona se oscurece hacia arriba, donde se pliega.
+        let hondo = luz::mezcla(color, TINTA, 0.34);
+        let h = l.len(y1 - y0);
+        luz::degradado(s.x, s.y, l.len(ancho), h, &[(0.0, hondo), (1.0, color)]);
         // El festón: medio circulo por raya, colgando.
         let c = l.to_screen(x + ancho * 0.5, y1 + brisa * 0.3);
         draw_circle(c.x, c.y, l.len(ancho * 0.5 + 1.8), TINTA);
@@ -408,11 +412,23 @@ fn escaparate(l: &Layout, t: f32, elegido: Articulo, g: &Guardado) {
         h + l.len(12.0),
         TINTA,
     );
-    draw_rectangle(a.x, a.y, w, h, CRISTAL);
-    // La luz de dentro: un foco calido detras del maniqui.
-    let f = p(190.0, 262.0);
-    for (r, k) in [(72.0, 0.08), (52.0, 0.10), (34.0, 0.12)] {
-        draw_circle(f.x, f.y, l.len(r), fade(LUZ, k));
+    let fondo = [
+        (0.0, luz::mezcla(CRISTAL, TINTA, 0.3)),
+        (1.0, luz::mezcla(CRISTAL, CARMIN, 0.42)),
+    ];
+    luz::degradado(a.x, a.y, w, h, &fondo);
+    // La luz de dentro: un foco para el maniqui y otro para lo elegido.
+    for x in [190.0, 390.0] {
+        let (arriba, abajo) = (p(x, 186.0), p(x, 322.0));
+        luz::haz(
+            arriba,
+            abajo,
+            l.len(12.0),
+            l.len(62.0),
+            fade(LUZ, 0.42),
+            (1.0, 0.4),
+        );
+        luz::halo(p(x, 262.0), l.len(104.0), l.len(92.0), fade(LUZ, 0.55));
     }
     // El reflejo del cristal: dos rayas en diagonal, que es lo que dice que
     // hay un cristal delante.
@@ -424,6 +440,9 @@ fn escaparate(l: &Layout, t: f32, elegido: Articulo, g: &Guardado) {
     let s = p(60.0, 322.0);
     draw_rectangle(s.x, s.y, w, l.len(24.0), FACHADA_LUZ);
     draw_line(s.x, s.y, s.x + w, s.y, l.len(2.0), TINTA);
+    for x in [190.0, 390.0] {
+        luz::halo(p(x, 330.0), l.len(76.0), l.len(9.0), fade(LUZ, 0.6));
+    }
 
     maniqui(l, p(190.0, 322.0), t);
 

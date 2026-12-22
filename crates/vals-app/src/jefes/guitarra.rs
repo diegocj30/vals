@@ -28,6 +28,7 @@ use vals_core::bullets::{ACENTOS_FLAMENCO, TIEMPO_FLAMENCO};
 
 use super::{Escena, bote, suave, tramo};
 use crate::bailarines;
+use crate::luz::{draw_circle, draw_ellipse};
 use crate::paleta::{ORO, TINTA};
 
 /// El compas de doce, el mismo con el que se quiebran sus balas.

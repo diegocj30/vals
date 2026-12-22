@@ -37,6 +37,7 @@ use vals_core::math::{PI, sin_cos};
 use vals_core::player::{self, Player};
 
 use crate::draw::Layout;
+use crate::luz::draw_circle;
 use crate::paleta::TINTA;
 use crate::skeleton::{self, CABEZA, CADERA, CODO_D, CODO_I, HUESOS, MANO_D, MANO_I, PECHO, Pose};
 

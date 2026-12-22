@@ -29,18 +29,14 @@ use vals_core::paseo::{
 };
 use vals_core::rng::Pcg32;
 
+use crate::ambiente;
 use crate::calle::{self, HUESO, ROSA, con_tinta};
 use crate::draw::{Layout, fade};
 use crate::escenarios::{arco, circulo, linea, rect, tri};
 use crate::fuentes::{self, Cara};
+use crate::luz::{self, draw_circle, draw_circle_lines, draw_ellipse, draw_ellipse_lines};
 use crate::paleta::{LUZ, ORO, TINTA};
 
-// La noche de Lautrec: ciruela arriba y granate abajo, donde la ciudad la
-// enciende. Es la del Moulin Rouge de `escenarios`, sacada a la calle.
-const CIELO_ALTO: Color = color_u8!(22, 12, 32, 255);
-const CIELO: Color = color_u8!(36, 18, 46, 255);
-const CIELO_MEDIO: Color = color_u8!(58, 26, 56, 255);
-const CIELO_BAJO: Color = color_u8!(98, 40, 60, 255);
 const LUNA: Color = color_u8!(242, 228, 192, 255);
 /// Paris, abajo: mas oscuro que el horizonte encendido, que es como se ve una
 /// ciudad de noche desde un alto.
@@ -97,27 +93,53 @@ pub fn fondo(p: &Paseo, l: &Layout, capa: &dyn Fn(f32) -> Layout, cam: f32, puls
     let t = p.tick as f32;
     cielo(l, pulso);
     paris(&capa(0.1), cam * 0.1, t, pulso);
+    ambiente::bruma(l, 190.0, 420.0, color_u8!(196, 84, 104, 255), 0.42);
     butte(&capa(0.3), cam * 0.3, t, pulso);
+    ambiente::bruma(l, 150.0, 460.0, color_u8!(110, 40, 78, 255), 0.42);
     casas(p, &capa(1.0), cam, pulso);
 }
 
 /// El cielo, con la luna en creciente (la de Viena es llena: dos noches
 /// distintas) y pocas estrellas, que la ciudad las apaga.
 fn cielo(l: &Layout, pulso: f32) {
-    let franjas = [CIELO_ALTO, CIELO, CIELO_MEDIO, CIELO_BAJO];
-    let alto = VISTA_H / franjas.len() as f32;
-    for (i, c) in franjas.into_iter().enumerate() {
-        rect(l, 0.0, alto * i as f32, VISTA_W, alto + 1.0, c);
+    // La noche de Lautrec: ciruela arriba y granate abajo, donde la ciudad la
+    // enciende. Es la del Moulin Rouge de `escenarios`, sacada a la calle.
+    let paradas = [
+        (0.0, color_u8!(17, 9, 34, 255)),
+        (0.30, color_u8!(48, 20, 66, 255)),
+        (0.52, color_u8!(112, 38, 86, 255)),
+        (0.70, color_u8!(198, 78, 96, 255)),
+        (1.0, color_u8!(222, 118, 110, 255)),
+    ];
+    ambiente::cielo(l, &paradas, 0x5747_2E11, 64, pulso);
+    let c = l.to_screen(170.0, 96.0);
+    let r = l.len(170.0);
+    luz::halo(c, r, r, color_u8!(230, 150, 190, 90));
+    // En creciente, hecha a tajadas: tapar media luna con un disco del color
+    // del cielo dejo de valer en cuanto el cielo tuvo mas de un color.
+    let r = l.len(33.0);
+    const N: usize = 26;
+    let punto = |i: usize| {
+        let a = -PI * 0.5 + PI * i as f32 / N as f32;
+        let fuera = vec2(-a.cos(), a.sin());
+        let dentro = vec2(-a.cos() * 0.34, a.sin());
+        let giro = Vec2::from_angle(-0.5);
+        (c + giro.rotate(fuera) * r, c + giro.rotate(dentro) * r)
+    };
+    for i in 0..N {
+        let ((a, b), (d, e)) = (punto(i), punto(i + 1));
+        luz::cuad([a, b, e, d], [LUNA; 4]);
     }
-    let mut rng = Pcg32::new(0x5747_2E11);
-    for _ in 0..26 {
-        let (x, y) = (rng.next_f32() * VISTA_W, rng.next_f32() * 200.0);
-        let brillo = 0.4 + 0.6 * rng.next_f32();
-        circulo(l, x, y, 1.2, fade(HUESO, brillo * (0.6 + 0.4 * pulso)));
-    }
-    circulo(l, 170.0, 92.0, 48.0, fade(LUNA, 0.07));
-    circulo(l, 170.0, 92.0, 30.0, LUNA);
-    circulo(l, 182.0, 84.0, 27.0, CIELO_ALTO);
+    ambiente::nubes(
+        l,
+        &[
+            (250.0, 134.0, 100.0),
+            (560.0, 96.0, 130.0),
+            (840.0, 170.0, 110.0),
+        ],
+        color_u8!(58, 24, 70, 220),
+        color_u8!(226, 116, 136, 130),
+    );
 }
 
 /// Paris desde la Butte: tejados sin fin con ventanitas y, sola, la torre
@@ -162,12 +184,13 @@ fn paris(l: &Layout, desde: f32, t: f32, pulso: f32) {
         let (s, c) = sin_cos(t * 0.012 + PI * k as f32);
         let largo = 520.0 * c;
         let punta = (tx + largo, cima + 6.0 + 30.0 * s);
-        tri(
-            l,
-            (tx, cima + 2.0),
-            (punta.0, punta.1 - 9.0),
-            (punta.0, punta.1 + 9.0),
-            fade(LUZ, 0.07 + 0.04 * pulso),
+        luz::haz(
+            l.to_screen(tx, cima + 2.0),
+            l.to_screen(punta.0, punta.1),
+            l.len(2.0),
+            l.len(24.0),
+            fade(LUZ, 0.42 + 0.14 * pulso),
+            (1.0, 0.0),
         );
     }
     let torre = color_u8!(56, 26, 48, 255);
@@ -389,7 +412,7 @@ fn casas(p: &Paseo, l: &Layout, cam: f32, pulso: f32) {
         let pie = def.altura(x0).max(def.altura(x0 + VANO));
         let techo = def.altura(cx) - 150.0 - rng.next_f32() * 60.0;
         let muro = if k % 2 == 0 { MURO } else { MURO_OSCURO };
-        rect(l, x0, techo, VANO + 1.0, pie - techo + 4.0, muro);
+        ambiente::pared(l, x0, techo, VANO + 1.0, pie - techo + 4.0, muro);
         linea(l, (x0, techo), (x0, pie), 2.0, TINTA);
 
         // La mansarda de zinc, con su buhardilla y sus chimeneas.
@@ -466,7 +489,7 @@ fn casas(p: &Paseo, l: &Layout, cam: f32, pulso: f32) {
                 } else {
                     APAGADA
                 };
-                rect(l, vx - 12.0, vy, 24.0, 40.0, cristal);
+                ambiente::cristal(l, vx - 12.0, vy, 24.0, 40.0, cristal);
                 linea(l, (vx, vy), (vx, vy + 40.0), 1.5, TINTA);
                 draw_rect(l, vx - 12.0, vy, 24.0, 40.0, 2.0);
                 for lado in [-1.0, 1.0] {
@@ -632,13 +655,7 @@ fn morris(l: &Layout, x: f32, suelo: f32, k: i32, pulso: f32) {
 /// su cono de luz latiendo con el galop.
 fn farola(l: &Layout, x: f32, suelo: f32, pulso: f32) {
     let arriba = suelo - 170.0;
-    tri(
-        l,
-        (x, arriba + 10.0),
-        (x - 80.0, suelo),
-        (x + 80.0, suelo),
-        fade(LUZ, 0.05 + 0.06 * pulso),
-    );
+    ambiente::luz_de_farola(l, x, arriba, suelo, 92.0, pulso);
     rect(l, x - 3.0, arriba, 6.0, suelo - arriba, TINTA);
     rect(l, x - 9.0, suelo - 18.0, 18.0, 18.0, TINTA);
     rect(l, x - 6.0, suelo - 70.0, 12.0, 5.0, TINTA);

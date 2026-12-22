@@ -5,7 +5,7 @@
 //! telon— porque es la pelicula la que tiene grano, no las cosas que salen en
 //! ella.
 //!
-//! A diferencia del grano del papel (`paleta::grano`), este **se mueve**, y es
+//! A diferencia del grano del papel (`luz::fibras`), este **se mueve**, y es
 //! a proposito: el papel esta quieto y la pelicula corre. Pero corre a 24
 //! fotogramas por segundo y no a los hercios del monitor: un grano a 144 Hz se
 //! lee como ruido de video, y a 24 se lee como cine.
@@ -14,18 +14,19 @@
 //!: la pelicula es ambiente, y el ambiente no puede tapar una
 //! bala.
 
+use crate::luz;
 use macroquad::prelude::*;
 use vals_core::rng::Pcg32;
 
 /// Los fotogramas por segundo de la pelicula, que no son los del juego.
 const FPS: f64 = 24.0;
-/// Motas de grano por fotograma.
-const MOTAS: usize = 220;
 /// Cuantos fotogramas dura una raya. Una raya de verdad es un aranazo en la
 /// copia: aparece, se queda un poco temblando y se va.
 const DURA_RAYA: u64 = 7;
 
 const OSCURO: Color = Color::new(0.10, 0.07, 0.05, 1.0);
+/// La esquina de un papel viejo no se ensucia de gris: se tuesta.
+const SEPIA: Color = Color::new(0.30, 0.17, 0.08, 1.0);
 const CLARO: Color = Color::new(1.0, 0.96, 0.86, 1.0);
 
 /// Dibuja la pelicula encima de todo lo demas.
@@ -50,16 +51,12 @@ pub fn dibujar() {
         },
     );
 
-    // El grano. Casi todo oscuro y algo claro, que es polvo en la copia.
-    for _ in 0..MOTAS {
-        let (x, y) = (rng.next_f32() * w, rng.next_f32() * h);
-        let r = 0.5 + rng.next_f32() * 0.9;
-        let c = if rng.next_f32() < 0.3 {
-            Color { a: 0.10, ..CLARO }
-        } else {
-            Color { a: 0.11, ..OSCURO }
-        };
-        draw_circle(x, y, r, c);
+    // El grano: el salpicado de siempre (`luz`), en un sitio distinto cada
+    // fotograma. Una pasada oscura y otra clara, que es el polvo de la copia.
+    let todo = Rect::new(0.0, 0.0, w, h);
+    for (c, a) in [(OSCURO, 0.055), (CLARO, 0.022)] {
+        let desde = vec2(rng.next_f32(), rng.next_f32()) * 512.0;
+        luz::salpicar_desde(todo, desde.floor(), Color { a, ..c });
     }
 
     // Las rayas. Se siembran por bloques de fotogramas para que duren, y
@@ -79,14 +76,5 @@ pub fn dibujar() {
 
     // Y la vineta de la pantalla entera: el proyector ilumina el centro y se
     // queda corto en las esquinas.
-    let grosor = w.min(h) * 0.11;
-    for i in 0..6 {
-        let g = grosor * (i + 1) as f32 / 6.0;
-        let a = 0.045 * (6 - i) as f32 / 6.0;
-        let c = Color { a, ..OSCURO };
-        draw_rectangle(0.0, 0.0, w, g, c);
-        draw_rectangle(0.0, h - g, w, g, c);
-        draw_rectangle(0.0, 0.0, g, h, c);
-        draw_rectangle(w - g, 0.0, g, h, c);
-    }
+    luz::vineta(0.0, 0.0, w, h, SEPIA, 0.30);
 }

@@ -35,6 +35,7 @@ use crate::draw::{Layout, fade};
 use crate::fuentes::{self, Cara};
 use crate::idioma::{Texto, tx};
 use crate::jefes::{boing, suave, tramo};
+use crate::luz::{draw_circle, draw_circle_lines, draw_ellipse};
 use crate::paleta::{self, LUZ, PAPEL, TINTA};
 use crate::protagonista::LAZO;
 

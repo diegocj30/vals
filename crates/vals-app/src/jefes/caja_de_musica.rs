@@ -23,6 +23,7 @@ use macroquad::prelude::*;
 use super::{Escena, boing, bote, suave, tramo};
 use crate::bailarines;
 use crate::draw::{Layout, draw_figura, fade};
+use crate::luz::{draw_circle, draw_ellipse};
 use crate::music::{self, Tema};
 use crate::paleta::{ORO, PAPEL, TINTA};
 use crate::skeleton;
