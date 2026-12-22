@@ -200,6 +200,29 @@ de un paseo (texto nuevo, cuando el juego ya ha acabado), el primer frame de
 cada escena (con el telon cerrado) y los 0,8 s de sintetizar todo al arrancar
 (en nativo), que son pantalla de carga y no tiron.
 
+## El lavado de cara: luz, suelos y rotulos
+
+Degradados por vertice, halos, salpicado de tinta y cuatro muestras por pixel
+en nativo. Todo lo nuevo sale en mallas con los colores en los vertices, sin
+shaders propios, para no partir el lote.
+
+Con las mismas escenas congeladas a 1920x1080, sin vsync, 240 frames cada una
+y el binario `release` de antes y de despues (p99 del frame, en ms):
+
+| Escena | Antes | Despues |
+|---|---|---|
+| El vals, ultima figura | 1,62 | 1,27 |
+| El tango | 2,25 | 1,10 |
+| El cancan, ultima figura | 1,57 | 1,53 |
+| Paseo de Viena | 1,08 | 0,94 |
+| Paseo de Chicago | 1,15 | 1,25 |
+| Paseo de Triana | 1,39 | 1,16 |
+| El mapa | 1,25 | 1,47 |
+
+Suben Chicago y el mapa, unas dos decimas de milisegundo. Es una maquina
+con grafica dedicada: en un movil flojo, donde lo que cuesta es repintar el
+mismo pixel, esto no dice nada y esta sin medir.
+
 ## Tamano del build web
 
 | Fecha | Commit | Tamano | Nota |
