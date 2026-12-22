@@ -197,9 +197,9 @@ pub fn encima(p: &Paseo, l: &Layout, corazones: &mut draw::Corazones, n: &Nombre
     // Las fichas del paseo arriba a la izquierda: llenas las que ya no estan
     // en la calle, huecas las que quedan. Cuantas hay se sabe desde el primer
     // segundo, que es lo que invita a buscarlas.
-    for i in 0..p.fichas.len() {
+    for (i, cogida) in p.fichas.iter().enumerate() {
         let c = o + vec2(26.0 + i as f32 * 24.0, 30.0);
-        if p.fichas[i] {
+        if *cogida {
             modista::ficha(c, 9.0, 0.0);
         } else {
             draw_circle(c.x, c.y, 9.0, fade(TINTA, 0.45));
