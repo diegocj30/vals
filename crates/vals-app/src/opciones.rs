@@ -26,6 +26,7 @@ use crate::draw::fade;
 use crate::fuentes::{self, Cara};
 use crate::glifos::{self, Trozo, txg, txt};
 use crate::idioma::{Idioma, Texto, tx, txf};
+use crate::lecciones;
 use crate::mando::boton;
 use crate::paleta::{ORO, PAPEL, TINTA, TINTA_TENUE};
 
@@ -176,6 +177,8 @@ enum Pantalla {
     Entreacto,
     /// La oferta del modo sencillo tras caer unas cuantas veces en la calle.
     Oferta,
+    /// Como se juega: no tiene filas, es una hoja entera (`lecciones`).
+    Pasos,
     Opciones,
     Controles(Dispositivo),
 }
@@ -189,6 +192,7 @@ enum Fila {
     Seguir,
     Reintentar,
     Mapa,
+    Pasos,
     Opciones,
     Idioma,
     Dificultad,
@@ -296,6 +300,16 @@ impl Carta {
         }
     }
 
+    /// Los primeros pasos a secas: desde el titulo, o la primera vez.
+    pub fn pasos() -> Self {
+        Self {
+            pantalla: Pantalla::Pasos,
+            desde_titulo: true,
+            sorda_hasta: get_time() + 0.4,
+            ..Self::entreacto()
+        }
+    }
+
     /// La oferta del modo sencillo. El cursor empieza en que no: se llega
     /// aqui machacando el boton de reintentar, y un cambio de dificultad no
     /// se acepta sin querer.
@@ -327,7 +341,14 @@ impl Carta {
     fn filas(&self) -> Vec<Fila> {
         match self.pantalla {
             Pantalla::Oferta => vec![Fila::ProbarSencillo, Fila::SeguirIgual],
-            Pantalla::Entreacto => vec![Fila::Seguir, Fila::Reintentar, Fila::Mapa, Fila::Opciones],
+            Pantalla::Pasos => Vec::new(),
+            Pantalla::Entreacto => vec![
+                Fila::Seguir,
+                Fila::Reintentar,
+                Fila::Mapa,
+                Fila::Pasos,
+                Fila::Opciones,
+            ],
             Pantalla::Opciones => {
                 // El idioma, lo primero: quien no entiende el que hay lo
                 // busca sin poder leer nada mas. Y luego la dificultad, que
@@ -377,8 +398,12 @@ impl Carta {
         match self.pantalla {
             Pantalla::Entreacto => Orden::Seguir,
             Pantalla::Oferta => Orden::Rechazar,
-            Pantalla::Opciones if self.desde_titulo => Orden::Seguir,
+            Pantalla::Opciones | Pantalla::Pasos if self.desde_titulo => Orden::Seguir,
             Pantalla::Opciones => {
+                self.ir(Pantalla::Entreacto, 4);
+                Orden::Tic
+            }
+            Pantalla::Pasos => {
                 self.ir(Pantalla::Entreacto, 3);
                 Orden::Tic
             }
@@ -425,6 +450,10 @@ impl Carta {
         // Start con el entreacto abierto lo cierra, como en cualquier juego.
         if e.pulsado(Accion::Atras) || e.pulsado(Accion::Pausa) {
             return Some(self.atras());
+        }
+        if self.pantalla == Pantalla::Pasos {
+            let vale = e.pulsado(Accion::Aceptar) || e.toque().is_some();
+            return vale.then(|| self.atras());
         }
         let filas = self.filas();
         let n = filas.len();
@@ -487,6 +516,7 @@ impl Carta {
             Fila::Seguir => return Some(Orden::Seguir),
             Fila::Reintentar => return Some(Orden::Reintentar),
             Fila::Mapa => return Some(Orden::Mapa),
+            Fila::Pasos => self.ir(Pantalla::Pasos, 0),
             Fila::Opciones => self.ir(Pantalla::Opciones, 0),
             Fila::Controles(d) => self.ir(Pantalla::Controles(d), 0),
             Fila::Accion(j) => self.esperando = Some(j),
@@ -542,6 +572,9 @@ impl Carta {
     /// La tarjeta, sobre la escena oscurecida. Va en pixeles de pantalla y no
     /// en la lamina: es lo mismo sobre la arena que sobre el paseo apaisado.
     pub fn dibujar(&self, op: &Opciones, n: &Nombres, e: &Entrada) {
+        if self.pantalla == Pantalla::Pasos {
+            return lecciones::dibujar(n, get_time() as f32);
+        }
         let (sw, sh) = (screen_width(), screen_height());
         draw_rectangle(0.0, 0.0, sw, sh, fade(TINTA, 0.78));
 
@@ -577,6 +610,7 @@ impl Carta {
         let titulo = match self.pantalla {
             Pantalla::Entreacto => Texto::Entreacto,
             Pantalla::Oferta => Texto::OfertaTitulo,
+            Pantalla::Pasos => Texto::PasosTitulo,
             Pantalla::Opciones => Texto::Opciones,
             Pantalla::Controles(Dispositivo::Teclado) => Texto::ElTeclado,
             Pantalla::Controles(Dispositivo::Mando | Dispositivo::Tactil) => Texto::ElMando,
@@ -712,6 +746,7 @@ impl Carta {
             Fila::Reintentar => (Texto::FilaReintentar, Some(n.reintentar.clone())),
             Fila::Mapa if self.al_libro => (Texto::FilaLibro, None),
             Fila::Mapa => (Texto::FilaMapa, None),
+            Fila::Pasos => (Texto::FilaPasos, None),
             Fila::Opciones => (Texto::FilaOpciones, None),
             Fila::Idioma => (Texto::FilaIdioma, Some(txt(op.idioma.nombre()))),
             Fila::Dificultad => {

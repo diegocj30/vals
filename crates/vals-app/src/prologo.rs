@@ -324,6 +324,7 @@ impl Prologo {
 /// se ha ganado y toda la noche si toca (`linea_de_la_noche`).
 fn lineas_del_menu(hay_final: bool, noche: Option<&str>) -> Vec<(Accion, &str, &str)> {
     let mut lineas = vec![
+        (Accion::Pasos, tx(Texto::MenuPasos), tx(Texto::MenuPasosSub)),
         (Accion::Libro, tx(Texto::MenuLibro), tx(Texto::MenuLibroSub)),
         (
             Accion::Historia,
@@ -345,7 +346,7 @@ const BILLETE: Vec2 = vec2(204.0, 60.0);
 
 /// Donde va el billete `i` de `n`, en unidades de arena: a los lados de ella,
 /// la primera mitad a la izquierda y el resto a la derecha, entre la
-/// invitacion y la carta de controles. Por el medio esta ella, y arriba el
+/// invitacion y la marquesina. Por el medio esta ella, y arriba el
 /// titulo.
 fn billete(i: usize, n: usize) -> Rect {
     let izquierda = n.div_ceil(2);
@@ -378,6 +379,7 @@ pub fn en_el_menu(
         let o = l.to_screen(r.x, r.y);
         let zona = Rect::new(o.x, o.y, l.len(r.w), l.len(r.h));
         let tecla = match a {
+            Accion::Pasos => &teclas.pasos,
             Accion::Libro => &teclas.libro,
             Accion::Historia => &teclas.historia,
             Accion::Final => &teclas.el_final,
@@ -404,6 +406,7 @@ fn dibujar_billete(
         Accion::Libro => 1,
         Accion::Historia => 0,
         Accion::Final => 3,
+        Accion::Pasos => 4,
         _ => 2,
     }]
     .0;
@@ -515,6 +518,17 @@ fn icono(l: &Layout, a: Accion, c: Vec2, r: f32, tinta: Color) {
                 caja(-0.85, yy, 0.85, yy + 0.22);
             }
         }
+        Accion::Pasos => {
+            // La huella de un zapato y la del otro, un paso mas alla.
+            for (dx, dy) in [(-0.42, 0.28), (0.42, -0.28)] {
+                for (g, c2) in [(0.10, TINTA), (0.0, PAPEL)] {
+                    let q = l.to_screen(c.x + dx * r, c.y + (dy - 0.18) * r);
+                    let (rx, ry) = (l.len((0.30 + g) * r), l.len((0.46 + g) * r));
+                    draw_ellipse(q.x, q.y, rx, ry, 0.0, c2);
+                    circulo(l, c.x + dx * r, c.y + (dy + 0.52) * r, (0.19 + g) * r, c2);
+                }
+            }
+        }
         Accion::Final => {
             // El telon recogido a los lados, la galeria arriba y una estrella.
             for s in [-1.0, 1.0] {
@@ -577,7 +591,14 @@ fn estrella(l: &Layout, c: Vec2, r: f32) {
 const PIE: f32 = 430.0;
 
 /// La bailarina con los pies en `pies` y `talla` veces su esqueleto.
-fn bailarina(l: &Layout, ella: &Player, pies: Vec2, talla: f32, t: f32, cara: Option<Expresion>) {
+pub(crate) fn bailarina(
+    l: &Layout,
+    ella: &Player,
+    pies: Vec2,
+    talla: f32,
+    t: f32,
+    cara: Option<Expresion>,
+) {
     let pose = skeleton::pose(ella, t, false, 1.0);
     let ls = l.escalado(talla);
     let bajo = pose.joints.iter().map(|q| q.y).fold(f32::MIN, f32::max);
@@ -1187,10 +1208,14 @@ mod tests {
                 .map(|(a, _, _)| a)
                 .collect::<Vec<_>>()
         };
-        assert_eq!(acciones(false, None), [Accion::Libro, Accion::Historia]);
+        assert_eq!(
+            acciones(false, None),
+            [Accion::Pasos, Accion::Libro, Accion::Historia]
+        );
         assert_eq!(
             acciones(true, Some("toda la noche")),
             [
+                Accion::Pasos,
                 Accion::Libro,
                 Accion::Historia,
                 Accion::Final,
@@ -1199,22 +1224,27 @@ mod tests {
         );
         assert_eq!(
             acciones(false, Some("toda la noche")),
-            [Accion::Libro, Accion::Historia, Accion::Noche]
+            [
+                Accion::Pasos,
+                Accion::Libro,
+                Accion::Historia,
+                Accion::Noche
+            ]
         );
     }
 
     #[test]
     fn los_billetes_del_menu_no_se_pisan_ni_la_tapan() {
-        for n in 1..=4 {
+        for n in 1..=5 {
             let r: Vec<Rect> = (0..n).map(|i| billete(i, n)).collect();
             for (i, a) in r.iter().enumerate() {
-                // Ella va de 235 a 413, y abajo empieza la carta de controles.
+                // Ella va de 235 a 413, y abajo esta la marquesina.
                 assert!(a.right() < 235.0 || a.x > 413.0, "{n}: {i} la tapa");
                 assert!(
                     a.x >= 0.0 && a.right() <= vals_core::ARENA_W,
                     "{n}: {i} fuera"
                 );
-                assert!(a.y > 400.0 && a.bottom() < 560.0, "{n}: {i} fuera");
+                assert!(a.y > 400.0 && a.bottom() < 640.0, "{n}: {i} fuera");
                 for b in &r[i + 1..] {
                     assert!(a.intersect(*b).is_none(), "{n}: {a:?} pisa {b:?}");
                 }

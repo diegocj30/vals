@@ -130,42 +130,30 @@ pub fn dibujar(l: &Layout, world: &World, intentos: u32, n: &Nombres) {
     marquesina(
         l,
         cx,
-        668.0,
+        694.0,
         &txg(Texto::MenuEntrar, &[&n.aceptar, &glifos::txt(cola)]),
         reloj,
     );
 
-    // --- Y la chuleta, al pie, pequena.
-    let lineas: [Vec<Trozo>; 5] = [
-        txg(Texto::MenuMover, &[&n.mover, &n.disparar, &n.dash]),
-        txg(Texto::MenuParry, &[&n.parry, &n.saltar, &n.focus]),
-        glifos::txt(tx(Texto::MenuRosas)),
-        txg(Texto::MenuSuper, &[&n.super_]),
-        txg(Texto::MenuPausa, &[&n.pausa, &n.reintentar]),
-    ];
+    // --- Y al pie, solo las opciones: como se juega tiene su propia hoja
+    // (`lecciones`), en su billete.
     let pie = p(0.0, 694.0);
     luz::degradado(
         o.x,
         pie.y,
         l.len(ARENA_W),
         l.len(ARENA_H - 694.0),
-        &[
-            (0.0, fade(TINTA, 0.0)),
-            (0.18, fade(TINTA, 0.80)),
-            (1.0, fade(TINTA, 0.94)),
-        ],
+        &[(0.0, fade(TINTA, 0.0)), (1.0, fade(TINTA, 0.85))],
     );
-    for (i, linea) in lineas.iter().enumerate() {
-        let c = p(cx, 718.0 + i as f32 * 17.5);
-        glifos::encajado(
-            linea,
-            c.x,
-            c.y,
-            l.len(13.5).max(8.0),
-            l.len(500.0),
-            color_u8!(224, 208, 178, 255),
-        );
-    }
+    let c = p(cx, 762.0);
+    glifos::encajado(
+        &txg(Texto::MenuPausa, &[&n.pausa]),
+        c.x,
+        c.y,
+        l.len(19.0).max(10.0),
+        l.len(500.0),
+        color_u8!(236, 222, 194, 255),
+    );
     luz::vineta(o.x, o.y, l.len(ARENA_W), l.len(ARENA_H), TINTA, 0.60);
 
     // --- El papel otra vez encima, y a los lados los carteles de los jefes:

@@ -89,6 +89,8 @@ pub enum Accion {
     /// Toda la noche, desde el titulo, cuando ya se ha ganado todo. Es el
     /// gatillo de disparar, que en el titulo no hace nada.
     Noche,
+    /// Los primeros pasos, desde el titulo.
+    Pasos,
 }
 
 impl Accion {
@@ -108,6 +110,7 @@ impl Accion {
             Accion::Libro => &[L],
             Accion::Final => &[V],
             Accion::Noche => &[N],
+            Accion::Pasos => &[C],
         }
     }
 
@@ -127,6 +130,8 @@ impl Accion {
             Accion::Libro => boton::L1,
             Accion::Final => boton::NORTE,
             Accion::Noche => boton::R1,
+            // Reintentar, que en el titulo no hay que.
+            Accion::Pasos => boton::SELECT,
         }
     }
 }
@@ -560,6 +565,7 @@ pub struct Nombres {
     pub historia: Vec<Trozo>,
     pub el_final: Vec<Trozo>,
     pub noche: Vec<Trozo>,
+    pub pasos: Vec<Trozo>,
     pub mover: Vec<Trozo>,
     pub arriba: Vec<Trozo>,
     pub disparar: Vec<Trozo>,
@@ -607,6 +613,7 @@ impl Nombres {
             historia: accion(Accion::Historia),
             el_final: accion(Accion::Final),
             noche: accion(Accion::Noche),
+            pasos: accion(Accion::Pasos),
             // La barra se lee igual en los dos idiomas.
             mover: if teclado {
                 glifos::boton(Boton::Flechas)

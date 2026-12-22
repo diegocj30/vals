@@ -342,11 +342,9 @@ textos! {
     Subtitulo: "cinco bailes, cinco jefes", "five dances, five bosses";
     MenuEntrar: "{}   entrar a la pista{}", "{}   step onto the dance floor{}";
     MenuIntentos: "   ({} intentos)", "   ({} attempts)";
-    MenuMover: "{} mover    {} disparar    {} dash", "{} move    {} shoot    {} dash";
-    MenuParry: "{} parry    {} saltar    {} focus", "{} parry    {} jump    {} focus";
-    MenuRosas: "Parriar las balas ROSAS llena la barra SUPER;", "Parrying PINK bullets fills the SUPER meter;";
-    MenuSuper: "llena, {} limpia la pantalla y hace mucho daño.", "when full, {} clears the screen and hits hard.";
-    MenuPausa: "{} pausa y opciones    {} reintentar", "{} pause and options    {} retry";
+    MenuPausa: "{}  opciones", "{}  options";
+    MenuPasos: "los primeros pasos", "first steps";
+    MenuPasosSub: "cómo se juega", "how to play";
     LaHistoria: "la historia", "the story";
     MenuLibro: "el libro de baile", "the dance card";
     MenuLibroSub: "practicar figuras", "practise figures";
@@ -503,6 +501,27 @@ textos! {
     Palmas: "palmas de cortesía", "polite clapping";
     Silbidos: "algún silbido", "some booing";
 
+    // --- Los primeros pasos ---
+    PasosTitulo: "LOS PRIMEROS PASOS", "FIRST STEPS";
+    PasosNota: "Las teclas y los botones se cambian en Opciones.", "Keys and buttons can be changed in Options.";
+    PasosSeguir: "{}  a bailar", "{}  let's dance";
+    PasoMover: "MOVER", "MOVE";
+    PasoMoverSub: "Baila entre las balas", "Dance between the bullets";
+    PasoDisparar: "DISPARAR", "SHOOT";
+    PasoDispararSub: "Mantén y no pares", "Hold it and don't stop";
+    PasoSaltar: "SALTAR", "JUMP";
+    PasoSaltarSub: "Mantén para subir más", "Hold to go higher";
+    PasoDash: "DASH", "DASH";
+    PasoDashSub: "Atraviesa las balas", "Go right through bullets";
+    PasoParry: "PARRY", "PARRY";
+    PasoParrySub: "A las rosas: carga el súper", "Pink ones: charges the super";
+    PasoSuper: "SÚPER", "SUPER";
+    PasoSuperSub: "Barre la pantalla entera", "Sweeps the whole screen";
+    PasoFocus: "FOCUS", "FOCUS";
+    PasoFocusSub: "Pasos cortos y precisos", "Small, precise steps";
+    PasoPausa: "PAUSA", "PAUSE";
+    PasoPausaSub: "Opciones y controles", "Options and controls";
+
     // --- El entreacto y las opciones ---
     Entreacto: "ENTREACTO", "INTERMISSION";
     Opciones: "OPCIONES", "OPTIONS";
@@ -518,6 +537,7 @@ textos! {
     FilaReintentar: "Reintentar", "Retry";
     FilaMapa: "Volver a la pista", "Back to the dance floor";
     FilaLibro: "Volver al libro", "Back to the dance card";
+    FilaPasos: "Cómo se juega", "How to play";
     FilaOpciones: "Opciones", "Options";
     FilaIdioma: "Idioma / Language", "Idioma / Language";
     FilaDificultad: "Dificultad", "Difficulty";

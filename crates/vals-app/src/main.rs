@@ -32,6 +32,7 @@ mod guardado;
 mod hot;
 mod idioma;
 mod jefes;
+mod lecciones;
 mod libro;
 mod luz;
 mod mando;
@@ -816,6 +817,9 @@ async fn run_game() {
             };
             accumulator = 0.0;
             fundido.empezar(0.30);
+        } else if escena == Escena::Menu && libre && entrada.pulsado(Accion::Pasos) {
+            carta = Some(Carta::pasos());
+            audio.play(Sfx::Graze, 0.7);
         } else if escena == Escena::Menu && libre && entrada.pulsado(Accion::Historia) {
             escena = Escena::Prologo;
             historia = prologo::Prologo::nuevo();
@@ -883,6 +887,11 @@ async fn run_game() {
                 if historia.es_el_final() {
                     progreso.final_visto |= pista.todo_vencido();
                 } else {
+                    // La primera vez, tras la historia, como se juega. Quien
+                    // la vuelve a ver ya lo sabe.
+                    if !progreso.prologo_visto {
+                        carta = Some(Carta::pasos());
+                    }
                     progreso.prologo_visto = true;
                 }
                 progreso.guardar();
@@ -958,6 +967,8 @@ async fn run_game() {
                         eventos.merge(&a.world.events);
                     }
                 }
+                // Quieta mientras se leen los primeros pasos.
+                Escena::Pista if carta.is_some() => {}
                 Escena::Pista => pista.step(input),
                 Escena::Modista | Escena::Prologo | Escena::Libro => {}
                 Escena::Paseo => {
